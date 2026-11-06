@@ -1224,6 +1224,13 @@ export async function recordAnalyticsEvent(input: {
   });
 }
 
+/** Thời điểm tạo lead: ưu tiên consentAt, nếu không có thì lấy từ mã lead_<epoch ms>_... */
+function leadTime(l: LeadSubmission): Date | null {
+  if (l.consentAt && !Number.isNaN(Date.parse(l.consentAt))) return new Date(l.consentAt);
+  const ms = Number(l.id.match(/^lead_(\d{12,})/)?.[1]);
+  return Number.isFinite(ms) ? new Date(ms) : null;
+}
+
 export async function getAnalyticsSummary(projectId?: string, siteSlug?: string) {
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
@@ -1256,7 +1263,13 @@ export async function getAnalyticsSummary(projectId?: string, siteSlug?: string)
     });
   }
 
-  const leads = await getLeads(projectId ? { projectId } : undefined);
+  // Chỉ tính lead đến từ trang đã xuất bản trong 7 ngày (bỏ lead gửi thử trong khung xem trước),
+  // để cùng phạm vi với lượt xem và tỷ lệ chuyển đổi không vượt quá thực tế.
+  const leads = (await getLeads(projectId ? { projectId } : undefined)).filter((l) => {
+    if (!l.siteSlug || (siteSlug && l.siteSlug !== siteSlug)) return false;
+    const t = leadTime(l);
+    return t !== null && t >= sevenDaysAgo;
+  });
   const daily: { date: string; views: number; clicks: number; leads: number }[] = [];
 
   for (let i = 6; i >= 0; i--) {
@@ -1264,7 +1277,7 @@ export async function getAnalyticsSummary(projectId?: string, siteSlug?: string)
     const key = d.toISOString().slice(0, 10);
     const label = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
     const dayEvents = events.filter((e) => e.createdAt.slice(0, 10) === key);
-    const dayLeads = leads.filter((l) => (l.consentAt ? l.consentAt.slice(0, 10) === key : false));
+    const dayLeads = leads.filter((l) => leadTime(l)?.toISOString().slice(0, 10) === key);
     daily.push({
       date: label,
       views: dayEvents.filter((e) => e.type === "pageview").length,
