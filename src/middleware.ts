@@ -1,20 +1,86 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "p2s_session";
-const PUBLIC_PATHS = ["/showcase", "/login", "/pricing", "/api/auth", "/api/mcp", "/api/events", "/api/domains/validate-ssl", "/api/billing/webhook"];
+const PUBLIC_PATHS = [
+  "/showcase",
+  "/login",
+  "/pricing",
+  "/api/auth",
+  "/api/mcp",
+  "/api/events",
+  "/api/domains/validate-ssl",
+  "/api/domains/serve",
+  "/api/billing/webhook",
+];
 
-function isDemoMode(): boolean {
-  const v = process.env.DEMO_MODE?.trim().toLowerCase();
-  return v !== "false" && v !== "0";
+function isPlatformHost(hostHeader: string): boolean {
+  const host = hostHeader.split(":")[0].trim().toLowerCase();
+  if (!host || host === "localhost" || host === "127.0.0.1") return true;
+  if (host.endsWith(".vercel.app")) return true;
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (appUrl) {
+    try {
+      if (new URL(appUrl).hostname.toLowerCase() === host) return true;
+    } catch {}
+  }
+  const appDomain = process.env.APP_DOMAIN?.trim().toLowerCase();
+  if (appDomain && appDomain === host) return true;
+  return false;
 }
 
-export function middleware(req: NextRequest) {
+function getSecret(): string {
+  return process.env.AUTH_SECRET?.trim() || "prompttosite-dev-auth-secret-key-2026";
+}
+
+function base64UrlToUint8Array(b64url: string): Uint8Array {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/") + "==".slice(0, (4 - (b64url.length % 4)) % 4);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function hasValidSessionCookie(token?: string): Promise<boolean> {
+  if (!token || !token.includes(".")) return false;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return false;
+  try {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(getSecret()),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const sigBytes = base64UrlToUint8Array(sig);
+    const ok = await crypto.subtle.verify("HMAC", key, sigBytes.buffer as ArrayBuffer, enc.encode(body));
+    if (!ok) return false;
+    const payloadJson = new TextDecoder().decode(base64UrlToUint8Array(body));
+    const parsed = JSON.parse(payloadJson) as { exp?: number };
+    return Boolean(parsed.exp && parsed.exp >= Math.floor(Date.now() / 1000));
+  } catch {
+    return false;
+  }
+}
+
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // 0. Phục vụ trang tĩnh nếu request đến từ Custom Domain đã trỏ về Caddy/VPS
+  const incomingHost = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  if (!isPlatformHost(incomingHost) && !pathname.startsWith("/api/") && !pathname.startsWith("/_next") && !pathname.startsWith("/s/")) {
+    const serveUrl = req.nextUrl.clone();
+    serveUrl.pathname = "/api/domains/serve";
+    serveUrl.searchParams.set("host", incomingHost);
+    return NextResponse.rewrite(serveUrl);
+  }
 
   // 1. Cho phép các đường dẫn tĩnh & công khai
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
+    pathname.startsWith("/uploads/") ||
     pathname.startsWith("/s/") ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   ) {
@@ -26,9 +92,9 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 3. Nếu đang bật DEMO_MODE hoặc có cookie phiên hợp lệ thì cho qua
-  const hasCookie = Boolean(req.cookies.get(SESSION_COOKIE)?.value);
-  if (hasCookie || isDemoMode()) {
+  // 3. Yêu cầu cookie phiên hợp lệ (kể cả Demo Mode cũng phải tạo phiên từ /login)
+  const rawToken = req.cookies.get(SESSION_COOKIE)?.value;
+  if (await hasValidSessionCookie(rawToken)) {
     return NextResponse.next();
   }
 
@@ -45,4 +111,3 @@ export function middleware(req: NextRequest) {
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
-

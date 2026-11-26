@@ -19,7 +19,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Trạng thái không hợp lệ" }, { status: 400 });
     }
 
-    const updated = await updateLeadStatus(params.id, status);
+    const updated = await updateLeadStatus(params.id, status, user.id);
     if (!updated) return NextResponse.json({ error: "Không tìm thấy khách hàng" }, { status: 404 });
     return NextResponse.json({ success: true, lead: updated });
   } catch (err: any) {
@@ -35,7 +35,7 @@ export async function DELETE(
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
-    const ok = await deleteLeadById(params.id);
+    const ok = await deleteLeadById(params.id, user.id);
     if (!ok) return NextResponse.json({ error: "Không tìm thấy khách hàng" }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err: any) {

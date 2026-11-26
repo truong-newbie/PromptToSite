@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const projectId = searchParams.get("projectId") || undefined;
   const siteSlug = searchParams.get("site") || undefined;
 
-  const summary = await getAnalyticsSummary(projectId, siteSlug);
+  const summary = await getAnalyticsSummary(projectId, siteSlug, user.id);
   return NextResponse.json({ success: true, ...summary });
 }
 

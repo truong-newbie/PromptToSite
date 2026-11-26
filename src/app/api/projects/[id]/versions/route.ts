@@ -9,10 +9,11 @@ export async function GET(
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
-  const versions = await listProjectVersions(params.id);
-  const items = versions.map(({ configSnapshot, htmlSnapshot: _html, ...rest }) => ({
+  const versions = await listProjectVersions(params.id, user.id);
+  const items = versions.map(({ configSnapshot, blockDocSnapshot, htmlSnapshot: _html, ...rest }) => ({
     ...rest,
     config: configSnapshot,
+    blockDoc: blockDocSnapshot,
   }));
   return NextResponse.json({ success: true, versions: items });
 }

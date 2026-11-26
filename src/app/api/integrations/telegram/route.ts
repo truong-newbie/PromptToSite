@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
-import { getProjectIntegration, getSite, saveProjectIntegration } from "@/lib/store";
+import { getProjectById, getProjectIntegration, getSite, saveProjectIntegration } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,10 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   let projectId = searchParams.get("projectId") || "";
-  if (!projectId) {
+  if (projectId) {
+    const owned = await getProjectById(projectId, user.id);
+    if (!owned) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
+  } else {
     const site = await getSite(undefined, user.id);
     projectId = site?.projectId || "proj_default";
   }
@@ -38,7 +41,10 @@ export async function PUT(req: Request) {
 
     const body = await req.json();
     let projectId = String(body.projectId || "").trim();
-    if (!projectId) {
+    if (projectId) {
+      const owned = await getProjectById(projectId, user.id);
+      if (!owned) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
+    } else {
       const site = await getSite(undefined, user.id);
       projectId = site?.projectId || "proj_default";
     }
