@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
 import crypto from "crypto";
 import { getCurrentUser } from "@/lib/auth";
+import { uploadAssetObject } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -33,20 +32,11 @@ export async function POST(req: Request) {
     }
 
     const buf = Buffer.from(await file.arrayBuffer());
+    const key = `images/${user.id}/hero_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
+    const uploaded = await uploadAssetObject(key, buf, file.type, { allowDataUrlFallback: true });
 
-    // Thử ghi vào public/uploads nếu môi trường cho phép, đồng thời có dự phòng data URL cho serverless
-    try {
-      const uploadDir = path.join(process.cwd(), "public", "uploads");
-      await fs.mkdir(uploadDir, { recursive: true });
-      const fileName = `hero_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
-      await fs.writeFile(path.join(uploadDir, fileName), buf);
-      return NextResponse.json({ success: true, url: `/uploads/${fileName}` });
-    } catch {
-      const dataUrl = `data:${file.type};base64,${buf.toString("base64")}`;
-      return NextResponse.json({ success: true, url: dataUrl });
-    }
+    return NextResponse.json({ success: true, url: uploaded.url, provider: uploaded.provider });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Tải ảnh thất bại" }, { status: 500 });
   }
 }
-

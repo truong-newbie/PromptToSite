@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
-import { INDUSTRY_PRESETS, generateLandingPageHtml, normalizeConfig } from "@/lib/blocks/template-engine";
+import {
+  INDUSTRY_PRESETS,
+  generateLandingPageHtml,
+  isBlockDocumentV2,
+  migrateConfigV1ToV2,
+  normalizeBlockDocument,
+  normalizeConfig,
+} from "@/lib/blocks/template-engine";
 import { getSite, logModerationFlag, newSlug, savePublished } from "@/lib/store";
 import { getCurrentUser } from "@/lib/auth";
+import { shouldHidePlatformBadge } from "@/lib/quota";
 import { moderateLandingPage } from "@/lib/moderation";
+import { buildWorkspaceViaHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
+import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -10,21 +20,31 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const body = await req.json();
-    const config = normalizeConfig(body.config, INDUSTRY_PRESETS.general);
+    const currentSite = await getSite(body.projectId, user.id);
+    if (body.projectId && !currentSite) {
+      return NextResponse.json({ error: "Không tìm thấy dự án." }, { status: 404 });
+    }
+    const industry = currentSite?.industry || "general";
+    const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.general;
+    const blockDoc = isBlockDocumentV2(body.blockDoc)
+      ? normalizeBlockDocument(body.blockDoc, base, industry)
+      : currentSite?.blockDoc && !body.config
+      ? currentSite.blockDoc
+      : migrateConfigV1ToV2(normalizeConfig(body.config, base), industry);
 
-    const currentSite = await getSite(body.projectId, user?.id);
-    const projectId = body.projectId || currentSite?.projectId || "proj_default";
+    const projectId = currentSite?.projectId || body.projectId || "proj_default";
 
-    // Kiểm duyệt nội dung trước khi cho phép xuất bản (C1)
-    const mod = await moderateLandingPage(config);
+    // Kiểm duyệt nội dung toàn bộ 9 block trước khi cho phép xuất bản (C1)
+    const mod = await moderateLandingPage(blockDoc);
     if (!mod.allowed) {
       await logModerationFlag({
         projectId,
-        userId: user?.id,
+        userId: user.id,
         reason: mod.reason || "Vi phạm tiêu chuẩn nội dung",
         matched: mod.matched,
-        snapshot: config as unknown as Record<string, any>,
+        snapshot: blockDoc as unknown as Record<string, any>,
       });
       return NextResponse.json(
         {
@@ -36,21 +56,46 @@ export async function POST(req: Request) {
     }
 
     const slug = newSlug();
-    const html = generateLandingPageHtml(config, {
-      leadEndpoint: `/api/leads?site=${slug}`,
-      privacyUrl: `/s/${slug}/chinh-sach`,
-    });
+    const leadEndpoint = `/api/leads?site=${slug}`;
+    const privacyUrl = `/s/${slug}/chinh-sach`;
+    const hidePlatformBadge = await shouldHidePlatformBadge(user.id);
+
+    // Thử dựng bản tĩnh qua Go Native Harness (nếu đã cấu hình HARNESS_URL); fallback sang TS renderer
+    let html = "";
+    let staticUrl: string | undefined;
+    if (projectId !== "proj_default") {
+      await syncWorkspaceToHarness(user.id, projectId, blockDoc);
+      const harnessBuilt = await buildWorkspaceViaHarness(user.id, projectId, {
+        slug,
+        leadEndpoint,
+        privacyUrl,
+        hidePlatformBadge,
+      });
+      if (harnessBuilt) {
+        html = harnessBuilt.html;
+        staticUrl = harnessBuilt.publicUrl;
+      }
+    }
+
+    if (!html) {
+      html = generateLandingPageHtml(blockDoc, { leadEndpoint, privacyUrl, hidePlatformBadge });
+      if (isR2Configured()) {
+        const uploaded = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8");
+        staticUrl = uploaded.url;
+      }
+    }
+
     await savePublished({
       slug,
       projectId,
-      userId: user?.id,
+      userId: user.id,
       html,
-      brandName: config.brandName,
+      brandName: blockDoc.theme.brandName,
       createdAt: new Date().toISOString(),
     });
 
     const origin = new URL(req.url).origin;
-    return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}` });
+    return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}`, staticUrl });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Xuất bản thất bại" }, { status: 500 });
   }

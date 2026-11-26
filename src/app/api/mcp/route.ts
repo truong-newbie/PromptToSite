@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
-import { INDUSTRY_PRESETS, generateLandingPageHtml, TemplateBlockConfig } from "@/lib/blocks/template-engine";
+import {
+  INDUSTRY_PRESETS,
+  extractV1FromV2,
+  generateLandingPageHtml,
+  migrateConfigV1ToV2,
+  patchSingleBlockProps,
+  reorderBlocks,
+  TemplateBlockConfig,
+} from "@/lib/blocks/template-engine";
 import { detectIndustry } from "@/lib/industry";
 import { getLeads, getSite, logModerationFlag, newSlug, savePublished, setSite, verifyApiToken } from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { moderateLandingPage } from "@/lib/moderation";
+import { shouldHidePlatformBadge } from "@/lib/quota";
+import { isHarnessEnabled, proxyMcpToHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
+import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
 const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = { name: "PromptToSite MCP Server", version: "1.2.0" };
@@ -64,6 +75,57 @@ const MCP_TOOLS = [
         limit: { type: "number", description: "Số lead tối đa (mặc định 10)" },
         projectId: { type: "string", description: "Lọc theo mã dự án (tùy chọn)" },
       },
+    },
+  },
+  {
+    name: "list_blocks",
+    description: "Liệt kê 9 khối hiện có (id, type, variant, visible) của trang đang soạn.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" } },
+    },
+  },
+  {
+    name: "read_block",
+    description: "Đọc chi tiết props và variant của một khối theo blockId.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" }, blockId: { type: "string" } },
+      required: ["blockId"],
+    },
+  },
+  {
+    name: "patch_block",
+    description: "Cập nhật props, variant hoặc trạng thái bật/tắt visible của một khối.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        blockId: { type: "string" },
+        variant: { type: "string" },
+        props: { type: "object" },
+      },
+      required: ["blockId"],
+    },
+  },
+  {
+    name: "reorder_blocks",
+    description: "Sắp xếp lại thứ tự các khối theo danh sách orderedIds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        orderedIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["orderedIds"],
+    },
+  },
+  {
+    name: "deploy_site",
+    description: "Build trang tĩnh từ BlockDocumentV2 và xuất bản lên R2 / Studio.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" } },
     },
   },
 ];
@@ -161,6 +223,98 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       return text({ status: "success", total: leads.length, leads: leads.slice(0, limit) });
     }
 
+    case "list_blocks": {
+      const site = await getSite(projectId, userId);
+      const industry = site?.industry ?? "spa";
+      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? INDUSTRY_PRESETS.spa, industry);
+      return text({
+        status: "success",
+        projectId: site?.projectId || projectId,
+        theme: doc.theme,
+        blocks: doc.blocks.map((b) => ({ id: b.id, type: b.type, variant: b.variant, visible: b.visible })),
+      });
+    }
+
+    case "read_block": {
+      const blockId = String(args.blockId || "").trim();
+      const site = await getSite(projectId, userId);
+      const industry = site?.industry ?? "spa";
+      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? INDUSTRY_PRESETS.spa, industry);
+      const blk = doc.blocks.find((b) => b.id === blockId);
+      if (!blk) return text(`Không tìm thấy blockId '${blockId}'`, true);
+      return text({ status: "success", block: blk });
+    }
+
+    case "patch_block": {
+      const blockId = String(args.blockId || "").trim();
+      const variant = typeof args.variant === "string" ? args.variant : undefined;
+      const props = (args.props && typeof args.props === "object" ? args.props : {}) as Record<string, any>;
+      const site = await getSite(projectId, userId);
+      const industry = site?.industry ?? "spa";
+      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
+      const curDoc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+      const nextDoc = patchSingleBlockProps(curDoc, blockId, props, variant);
+      const nextCfg = extractV1FromV2(nextDoc, base);
+      const updated = await setSite(nextCfg, industry, "mcp", {
+        projectId: site?.projectId || projectId,
+        userId,
+        blockDoc: nextDoc,
+        promptHistory: `MCP patch_block ${blockId}`,
+      });
+      if (updated.projectId) void syncWorkspaceToHarness(userId, updated.projectId, nextDoc);
+      return text({ status: "success", projectId: updated.projectId, version: updated.version, blockId });
+    }
+
+    case "reorder_blocks": {
+      const orderedIds = Array.isArray(args.orderedIds) ? args.orderedIds.map(String) : [];
+      const site = await getSite(projectId, userId);
+      const industry = site?.industry ?? "spa";
+      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
+      const curDoc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+      const nextDoc = reorderBlocks(curDoc, orderedIds);
+      const nextCfg = extractV1FromV2(nextDoc, base);
+      const updated = await setSite(nextCfg, industry, "mcp", {
+        projectId: site?.projectId || projectId,
+        userId,
+        blockDoc: nextDoc,
+        promptHistory: "MCP reorder_blocks",
+      });
+      if (updated.projectId) void syncWorkspaceToHarness(userId, updated.projectId, nextDoc);
+      return text({ status: "success", projectId: updated.projectId, version: updated.version });
+    }
+
+    case "deploy_site": {
+      const site = await getSite(projectId, userId);
+      const industry = site?.industry ?? "spa";
+      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
+      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+      const mod = await moderateLandingPage(doc);
+      if (!mod.allowed) {
+        return text(`Từ chối xuất bản: ${mod.reason}`, true);
+      }
+      const slug = newSlug();
+      const hidePlatformBadge = await shouldHidePlatformBadge(userId);
+      const html = generateLandingPageHtml(doc, {
+        leadEndpoint: `/api/leads?site=${slug}`,
+        privacyUrl: `/s/${slug}/chinh-sach`,
+        hidePlatformBadge,
+      });
+      let staticUrl: string | undefined;
+      if (isR2Configured()) {
+        const up = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8");
+        staticUrl = up.url;
+      }
+      await savePublished({
+        slug,
+        projectId: site?.projectId || projectId,
+        userId,
+        html,
+        brandName: doc.theme.brandName,
+        createdAt: new Date().toISOString(),
+      });
+      return text({ status: "success", slug, url: `${origin}/s/${slug}`, staticUrl, projectId: site?.projectId });
+    }
+
     default:
       return null;
   }
@@ -181,16 +335,28 @@ export async function GET() {
 export async function POST(req: Request) {
   let id: string | number | null = null;
   try {
-    const body = await req.json();
+    const rawBody = await req.text();
+    const authHeader = req.headers.get("authorization") || "";
+    const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+
+    // Khi có Go Native Harness (HARNESS_URL) và client dùng Bearer token, chuyển tiếp sang Go Harness
+    if (isHarnessEnabled() && bearer) {
+      const proxied = await proxyMcpToHarness(rawBody, authHeader);
+      if (proxied) {
+        const txt = await proxied.text();
+        return new NextResponse(txt, {
+          status: proxied.status,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    const body = JSON.parse(rawBody);
     const { jsonrpc = "2.0", id: rid, method, params } = body;
     id = rid ?? null;
     const reply = (result: unknown) => NextResponse.json({ jsonrpc, id, result });
     const fail = (code: number, message: string, status = 200) =>
       NextResponse.json({ jsonrpc, id, error: { code, message } }, { status });
-
-    // Xác thực Bearer Token (A3)
-    const authHeader = req.headers.get("authorization") || "";
-    const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
 
     let userId = "usr_demo";
     let rateKey = req.headers.get("x-forwarded-for") || "local";
