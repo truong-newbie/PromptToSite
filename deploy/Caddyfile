@@ -1,0 +1,27 @@
+{
+	on_demand_tls {
+		ask {$CADDY_ASK_URL:http://studio:3000/api/domains/validate-ssl}
+	}
+}
+
+# Tên miền chính của Studio & MCP trên VPS
+{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+	handle /mcp* {
+		reverse_proxy harness:8080
+	}
+	handle {
+		reverse_proxy {$STUDIO_UPSTREAM:studio:3000}
+	}
+}
+
+# Phục vụ Custom Domain với SSL tự động Let's Encrypt
+:443 {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy {$STUDIO_UPSTREAM:studio:3000} {
+		header_up X-Forwarded-Host {host}
+	}
+}
