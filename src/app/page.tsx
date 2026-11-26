@@ -29,9 +29,11 @@ import {
   History,
   FolderKanban,
   BarChart3,
+  Layers,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { ChatMessage, ChatPanel, GENERATION_STEPS } from "@/components/studio/ChatPanel";
+import { BlockOutlinePanel } from "@/components/studio/BlockOutlinePanel";
 import { LeadsPanel } from "@/components/studio/LeadsPanel";
 import { SettingsPanel, StudioSettings } from "@/components/studio/SettingsPanel";
 import { PublishModal, PublishState } from "@/components/studio/PublishModal";
@@ -39,17 +41,28 @@ import { HistoryDrawer, VersionRecord } from "@/components/studio/HistoryDrawer"
 import { ImageModal } from "@/components/studio/ImageModal";
 import { AnalyticsPanel } from "@/components/studio/AnalyticsPanel";
 import {
+  BlockDocumentV2,
   COLOR_THEMES,
   ColorTheme,
   INDUSTRY_PRESETS,
   TemplateBlockConfig,
-  applyFieldEdit,
+  addBlockListItem,
+  applyBlockFieldEdit,
+  applyLegacyKeyEdit,
+  extractV1FromV2,
   generateLandingPageHtml,
+  isBlockDocumentV2,
+  migrateConfigV1ToV2,
+  moveBlock,
+  removeBlockListItem,
+  reorderBlocks,
+  setBlockVariant,
+  toggleBlockVisibility,
 } from "@/lib/blocks/template-engine";
 import { IndustryType, LeadSubmission } from "@/lib/types";
 
 type Device = "desktop" | "tablet" | "mobile";
-type Tab = "chat" | "crm" | "analytics" | "settings";
+type Tab = "chat" | "blocks" | "crm" | "analytics" | "settings";
 type ToastState = { text: string; tone: "ok" | "error" } | null;
 
 const DEVICE_WIDTH: Record<Device, string> = { desktop: "100%", tablet: "768px", mobile: "390px" };
@@ -77,15 +90,21 @@ export default function StudioPage() {
   const [mobileView, setMobileView] = useState<"panel" | "preview">("panel");
 
   const [industry, setIndustry] = useState<IndustryType>("spa");
-  const [config, setConfig] = useState<TemplateBlockConfig>(INDUSTRY_PRESETS.spa);
+  const [blockDoc, setBlockDoc] = useState<BlockDocumentV2>(() => migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"));
+  const config = useMemo(() => extractV1FromV2(blockDoc, INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa), [blockDoc, industry]);
   const [projectId, setProjectId] = useState<string>("proj_default");
   const [projects, setProjects] = useState<{ id: string; name: string; industry: IndustryType }[]>([]);
-  const [undoStack, setUndoStack] = useState<TemplateBlockConfig[]>([]);
-  const [redoStack, setRedoStack] = useState<TemplateBlockConfig[]>([]);
+  const [undoStack, setUndoStack] = useState<BlockDocumentV2[]>([]);
+  const [redoStack, setRedoStack] = useState<BlockDocumentV2[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
-  // HTML nạp vào iframe. Chỉ đổi khi tạo/tải trang mới, nên sửa trực tiếp không làm iframe tải lại.
-  const [previewHtml, setPreviewHtml] = useState<string>(() => generateLandingPageHtml(INDUSTRY_PRESETS.spa));
+  const [imageTarget, setImageTarget] = useState<{ blockId: string; field: string }>({ blockId: "blk_hero", field: "heroImage" });
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>("blk_hero");
+  const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
+  // HTML nạp vào iframe. Chỉ đổi khi tạo/tải trang mới hoặc đổi bố cục, nên sửa text trực tiếp không làm iframe tải lại.
+  const [previewHtml, setPreviewHtml] = useState<string>(() =>
+    generateLandingPageHtml(migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"))
+  );
 
   const [generating, setGenerating] = useState(false);
   const [step, setStep] = useState(0);
@@ -98,6 +117,7 @@ export default function StudioPage() {
   const [settings, setSettings] = useState<StudioSettings>({ aiProvider: "mock", apiKey: "", telegramToken: "", telegramChatId: "" });
   const [publish, setPublish] = useState<PublishState | null>(null);
   const [currentUser, setCurrentUser] = useState<{ fullName: string; email: string } | null>(null);
+  const [planInfo, setPlanInfo] = useState<{ planTier: string; name: string } | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const hydrated = useRef(false);
@@ -107,11 +127,11 @@ export default function StudioPage() {
   const alertTimer = useRef<ReturnType<typeof setTimeout>>();
   const ownLeadIds = useRef(new Set<string>());
   const leadsRef = useRef<LeadSubmission[]>([]);
-  const latest = useRef({ settings, config });
-  latest.current = { settings, config };
+  const latest = useRef({ settings, config, blockDoc });
+  latest.current = { settings, config, blockDoc };
   leadsRef.current = leads;
 
-  const selectedThemeId = COLOR_THEMES.find((t) => t.primary === config.primaryColorHex)?.id;
+  const selectedThemeId = COLOR_THEMES.find((t) => t.primary === blockDoc.theme.primaryColorHex)?.id;
 
   const showToast = useCallback((text: string, tone: "ok" | "error" = "ok") => {
     setToast({ text, tone });
@@ -119,15 +139,16 @@ export default function StudioPage() {
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
 
-  const loadPage = useCallback((cfg: TemplateBlockConfig, ind: IndustryType, html?: string) => {
-    setConfig(cfg);
+  const loadPage = useCallback((cfgOrDoc: TemplateBlockConfig | BlockDocumentV2, ind: IndustryType, html?: string) => {
+    const nextDoc = isBlockDocumentV2(cfgOrDoc) ? cfgOrDoc : migrateConfigV1ToV2(cfgOrDoc, ind);
+    setBlockDoc(nextDoc);
     setIndustry(ind);
-    setPreviewHtml(html ?? generateLandingPageHtml(cfg));
+    setPreviewHtml(html ?? generateLandingPageHtml(nextDoc));
     setIsEditMode(false);
   }, []);
 
-  const updateConfigWithHistory = useCallback((updater: (prev: TemplateBlockConfig) => TemplateBlockConfig, reloadIframe = false) => {
-    setConfig((prev) => {
+  const updateDocWithHistory = useCallback((updater: (prev: BlockDocumentV2) => BlockDocumentV2, reloadIframe = false) => {
+    setBlockDoc((prev) => {
       const next = updater(prev);
       setUndoStack((u) => [...u.slice(-49), prev]);
       setRedoStack([]);
@@ -142,7 +163,7 @@ export default function StudioPage() {
     setUndoStack((u) => {
       if (u.length === 0) return u;
       const previous = u[u.length - 1];
-      setConfig((cur) => {
+      setBlockDoc((cur) => {
         setRedoStack((r) => [...r, cur]);
         setPreviewHtml(generateLandingPageHtml(previous));
         return previous;
@@ -156,11 +177,11 @@ export default function StudioPage() {
   const handleRedo = useCallback(() => {
     setRedoStack((r) => {
       if (r.length === 0) return r;
-      const nextCfg = r[r.length - 1];
-      setConfig((cur) => {
+      const nextDoc = r[r.length - 1];
+      setBlockDoc((cur) => {
         setUndoStack((u) => [...u, cur]);
-        setPreviewHtml(generateLandingPageHtml(nextCfg));
-        return nextCfg;
+        setPreviewHtml(generateLandingPageHtml(nextDoc));
+        return nextDoc;
       });
       setIsEditMode(false);
       showToast("Đã làm lại (Redo)");
@@ -189,7 +210,10 @@ export default function StudioPage() {
 
     fetch("/api/auth")
       .then((r) => r.json())
-      .then((d) => d.user && setCurrentUser({ fullName: d.user.fullName, email: d.user.email }))
+      .then((d) => {
+        if (d.user) setCurrentUser({ fullName: d.user.fullName, email: d.user.email });
+        if (d.subscription && d.planInfo) setPlanInfo({ planTier: d.subscription.planTier, name: d.planInfo.name });
+      })
       .catch(() => {});
 
     fetch("/api/projects")
@@ -210,7 +234,7 @@ export default function StudioPage() {
           knownVersion.current = d.site.version;
           if (d.site.projectId) setProjectId(d.site.projectId);
           remoteApplied.current = true; // đã khớp với máy chủ, không cần đẩy ngược lại
-          loadPage(d.site.config, d.site.industry);
+          loadPage(d.site.blockDoc || d.site.config, d.site.industry);
         }
       })
       .catch(() => {})
@@ -230,7 +254,7 @@ export default function StudioPage() {
       fetch("/api/site", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, industry, projectId }),
+        body: JSON.stringify({ config, blockDoc, industry, projectId }),
       })
         .then((r) => r.json())
         .then((d) => {
@@ -240,7 +264,7 @@ export default function StudioPage() {
         .catch(() => {});
     }, 600);
     return () => clearTimeout(t);
-  }, [config, industry, projectId]);
+  }, [config, blockDoc, industry, projectId]);
 
   // ---------- Theo dõi thay đổi từ AI Agent (MCP) và lead mới từ trang đã xuất bản ----------
   useEffect(() => {
@@ -256,7 +280,7 @@ export default function StudioPage() {
         if (site && site.source === "mcp" && site.version > knownVersion.current) {
           knownVersion.current = site.version;
           remoteApplied.current = true;
-          loadPage(site.config, site.industry);
+          loadPage(site.blockDoc || site.config, site.industry);
           showToast("AI Agent vừa cập nhật trang qua MCP");
         }
 
@@ -314,20 +338,37 @@ export default function StudioPage() {
       }
 
       if (event.data.type === "PROMPTTOSITE_TEXT_UPDATED") {
-        const { key, value } = event.data.payload || {};
-        if (typeof key !== "string" || typeof value !== "string" || !value.trim()) return;
-        updateConfigWithHistory((prev) => applyFieldEdit(prev, key, value), false);
-        showToast("Đã lưu chỉnh sửa");
+        const { blockId, field, key, value } = event.data.payload || {};
+        if (typeof value !== "string" || !value.trim()) return;
+        if (typeof blockId === "string" && blockId && typeof field === "string" && field) {
+          updateDocWithHistory((prev) => applyBlockFieldEdit(prev, blockId, field, value), false);
+          showToast("Đã lưu chỉnh sửa");
+        } else if (typeof key === "string" && key) {
+          updateDocWithHistory((prev) => applyLegacyKeyEdit(prev, key, value), false);
+          showToast("Đã lưu chỉnh sửa");
+        }
       }
 
       if (event.data.type === "PROMPTTOSITE_IMAGE_EDIT") {
+        const p = event.data.payload || {};
+        setImageTarget({
+          blockId: typeof p.blockId === "string" && p.blockId ? p.blockId : "blk_hero",
+          field: typeof p.field === "string" && p.field ? p.field : "heroImage",
+        });
         setImageModalOpen(true);
+      }
+
+      if (event.data.type === "PROMPTTOSITE_BLOCK_SELECT") {
+        const bid = event.data.payload?.blockId;
+        if (typeof bid === "string" && bid) {
+          setSelectedBlockId(bid);
+        }
       }
     };
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [showToast, updateConfigWithHistory]);
+  }, [showToast, updateDocWithHistory]);
 
   // ---------- Hành động ----------
   const postToPreview = (message: Record<string, unknown>) => iframeRef.current?.contentWindow?.postMessage(message, "*");
@@ -339,9 +380,44 @@ export default function StudioPage() {
   };
 
   const applyTheme = (theme: ColorTheme) => {
-    updateConfigWithHistory((prev) => ({ ...prev, primaryColorHex: theme.primary, accentColorHex: theme.accent }), false);
+    updateDocWithHistory(
+      (prev) => ({
+        ...prev,
+        theme: { ...prev.theme, primaryColorHex: theme.primary, accentColorHex: theme.accent },
+      }),
+      false
+    );
     postToPreview({ type: "PROMPTTOSITE_SET_PALETTE", primary: theme.primary, accent: theme.accent });
     showToast(`Đã đổi sang màu ${theme.name.split(" (")[0]}`);
+  };
+
+  const handleAiPatchBlock = async (blockId: string, prompt: string) => {
+    setPatchingBlockId(blockId);
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "patch_block",
+          prompt,
+          blockDoc,
+          targetBlockId: blockId,
+          industry,
+          provider: settings.aiProvider,
+          apiKey: settings.apiKey,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.blockDoc) throw new Error(data.error || "Không sửa được khối");
+      setUndoStack((u) => [...u.slice(-49), blockDoc]);
+      setRedoStack([]);
+      loadPage(data.blockDoc, data.industry || industry, data.html);
+      showToast("AI đã cập nhật khối thành công");
+    } catch (err: any) {
+      showToast(err?.message || "Chưa sửa được khối", "error");
+    } finally {
+      setPatchingBlockId(null);
+    }
   };
 
   const handleGenerate = async (prompt: string) => {
@@ -356,14 +432,16 @@ export default function StudioPage() {
         fetch("/api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, provider: settings.aiProvider, apiKey: settings.apiKey }),
+          body: JSON.stringify({ mode: "full", prompt, provider: settings.aiProvider, apiKey: settings.apiKey }),
         }),
         sleep(1100), // đủ thời gian để người dùng thấy các bước xử lý
       ]);
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Không tạo được trang");
 
-      loadPage(data.config, data.industry, data.html);
+      setUndoStack((u) => [...u.slice(-49), blockDoc]);
+      setRedoStack([]);
+      loadPage(data.blockDoc || data.config, data.industry, data.html);
       setStep(GENERATION_STEPS.length);
       setMobileView("preview");
 
@@ -373,9 +451,9 @@ export default function StudioPage() {
         {
           role: "assistant",
           text:
-            `Đã tạo trang cho “${data.config.brandName}” bằng ${engine}.\n` +
-            `• Gồm thanh ưu đãi, hero, 3 lợi thế, bảng giá, đánh giá và form nhận khách.\n` +
-            `• Bấm “Sửa nhanh” phía trên để gõ sửa chữ trực tiếp, hoặc đổi màu thương hiệu bằng các chấm màu.` +
+            `Đã tạo trang 9 khối cho “${data.config.brandName}” bằng ${engine}.\n` +
+            `• Chuyển sang tab “Bố cục” để bật/tắt, kéo đổi thứ tự hoặc đổi biến thể từng khối.\n` +
+            `• Bấm “Sửa nhanh” phía trên để sửa trực tiếp chữ/ảnh hoặc đổi màu thương hiệu.` +
             (data.fallbackReason ? `\n\nLưu ý: ${data.fallbackReason}` : ""),
           time: clock(),
         },
@@ -393,14 +471,14 @@ export default function StudioPage() {
   };
 
   const handleExportZip = async () => {
-    const html = generateLandingPageHtml(config, { leadEndpoint: `${window.location.origin}/api/leads` });
+    const html = generateLandingPageHtml(blockDoc, { leadEndpoint: `${window.location.origin}/api/leads` });
     const zip = new JSZip();
     zip.file("index.html", html);
     zip.file(
       "README.md",
-      `# Mã nguồn Landing Page: ${config.brandName}\n\nTạo bằng PromptToSite.\n\n- Mở index.html trực tiếp, hoặc tải lên bất kỳ hosting nào (Vercel, Netlify, cPanel).\n- Form đăng ký gửi dữ liệu về ${window.location.origin}/api/leads. Nếu bạn tự triển khai, hãy đổi địa chỉ này trong thẻ <script> cuối file.\n`
+      `# Mã nguồn Landing Page: ${blockDoc.theme.brandName}\n\nTạo bằng PromptToSite.\n\n- Mở index.html trực tiếp, hoặc tải lên bất kỳ hosting nào (Vercel, Netlify, cPanel).\n- Form đăng ký gửi dữ liệu về ${window.location.origin}/api/leads. Nếu bạn tự triển khai, hãy đổi địa chỉ này trong thẻ <script> cuối file.\n`
     );
-    saveAs(await zip.generateAsync({ type: "blob" }), `LandingPage_${slugify(config.brandName)}.zip`);
+    saveAs(await zip.generateAsync({ type: "blob" }), `LandingPage_${slugify(blockDoc.theme.brandName)}.zip`);
     showToast("Đã tải mã nguồn (.zip)");
   };
 
@@ -410,7 +488,7 @@ export default function StudioPage() {
       const res = await fetch("/api/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, projectId }),
+        body: JSON.stringify({ config, blockDoc, projectId }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ từ chối yêu cầu");
@@ -425,6 +503,7 @@ export default function StudioPage() {
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "chat", label: "Trợ lý AI", icon: <MessageSquare className="w-4 h-4" /> },
+    { id: "blocks", label: "Bố cục", icon: <Layers className="w-4 h-4" /> },
     { id: "crm", label: "Khách hàng", icon: <Users className="w-4 h-4" />, badge: leads.length },
     { id: "analytics", label: "Thống kê", icon: <BarChart3 className="w-4 h-4" /> },
     { id: "settings", label: "Cài đặt", icon: <Settings className="w-4 h-4" /> },
@@ -493,7 +572,7 @@ export default function StudioPage() {
                 if (d.site) {
                   knownVersion.current = d.site.version;
                   remoteApplied.current = true;
-                  loadPage(d.site.config, d.site.industry);
+                  loadPage(d.site.blockDoc || d.site.config, d.site.industry);
                   showToast(`Đã chuyển sang dự án: ${d.site.name || d.site.config.brandName}`);
                 }
               }}
@@ -515,9 +594,9 @@ export default function StudioPage() {
               <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
             </Link>
           </div>
-          <Link href="/showcase" className="btn-ghost px-3 py-2 text-xs" title="Trang giới thiệu đề án">
+          <Link href="/pricing" className="btn-ghost px-3 py-2 text-xs" title="Gói dịch vụ & Nâng cấp">
             <Award className="w-3.5 h-3.5 text-amber-500" />
-            <span className="hidden md:inline">Giới thiệu đề án</span>
+            <span className="hidden md:inline">{planInfo ? planInfo.name : "Bảng giá"}</span>
           </Link>
           <button onClick={handleExportZip} className="btn-ghost px-3 py-2 text-xs" title="Tải mã nguồn sạch (.zip)">
             <Download className="w-3.5 h-3.5 text-slate-500" />
@@ -581,6 +660,21 @@ export default function StudioPage() {
           </nav>
 
           {tab === "chat" && <ChatPanel messages={messages} generating={generating} step={step} onSend={handleGenerate} />}
+          {tab === "blocks" && (
+            <BlockOutlinePanel
+              doc={blockDoc}
+              selectedBlockId={selectedBlockId}
+              patchingBlockId={patchingBlockId}
+              onSelectBlock={(bid) => setSelectedBlockId(bid)}
+              onToggleVisible={(bid) => updateDocWithHistory((prev) => toggleBlockVisibility(prev, bid), true)}
+              onMoveBlock={(bid, dir) => updateDocWithHistory((prev) => moveBlock(prev, bid, dir), true)}
+              onReorderBlocks={(ids) => updateDocWithHistory((prev) => reorderBlocks(prev, ids), true)}
+              onChangeVariant={(bid, variant) => updateDocWithHistory((prev) => setBlockVariant(prev, bid, variant), true)}
+              onAddListItem={(bid) => updateDocWithHistory((prev) => addBlockListItem(prev, bid), true)}
+              onRemoveListItem={(bid, idx) => updateDocWithHistory((prev) => removeBlockListItem(prev, bid, idx), true)}
+              onAiPatchBlock={handleAiPatchBlock}
+            />
+          )}
           {tab === "crm" && (
             <LeadsPanel
               leads={leads}
@@ -762,8 +856,8 @@ export default function StudioPage() {
         industry={industry}
         onClose={() => setImageModalOpen(false)}
         onSelect={(url) => {
-          updateConfigWithHistory((prev) => applyFieldEdit(prev, "heroImage", url), false);
-          postToPreview({ type: "PROMPTTOSITE_SET_IMAGE", url });
+          updateDocWithHistory((prev) => applyBlockFieldEdit(prev, imageTarget.blockId, imageTarget.field, url), false);
+          postToPreview({ type: "PROMPTTOSITE_SET_IMAGE", blockId: imageTarget.blockId, field: imageTarget.field, url });
           showToast("Đã cập nhật ảnh Hero");
         }}
       />
@@ -777,8 +871,8 @@ export default function StudioPage() {
           });
           const data = await res.json();
           if (data.success && data.site) {
-            setUndoStack((u) => [...u, config]);
-            loadPage(data.site.config, data.site.industry);
+            setUndoStack((u) => [...u, blockDoc]);
+            loadPage(data.site.blockDoc || data.site.config, data.site.industry);
             setHistoryOpen(false);
             showToast(`Đã khôi phục phiên bản #${ver.versionNumber}`);
           }
