@@ -1,0 +1,302 @@
+import crypto from "crypto";
+import { PlanTier } from "../types";
+import { getPrisma } from "../db";
+import {
+  ORDERS_FILE,
+  PLAN_LIMITS,
+  SUBSCRIPTIONS_FILE,
+  StoredBillingOrder,
+  StoredSubscription,
+  loadList,
+  serialize,
+  writeJson,
+} from "./shared";
+
+export async function getUserSubscription(userId: string): Promise<StoredSubscription> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const sub = await prisma.subscription.upsert({
+      where: { userId },
+      update: {},
+      create: {
+        userId,
+        planTier: "free",
+        aiCreditsRemaining: PLAN_LIMITS.free.maxAiPerMonth,
+        maxActiveDomains: PLAN_LIMITS.free.maxDomains,
+        status: "active",
+      },
+    });
+    return {
+      id: sub.id,
+      userId: sub.userId,
+      planTier: (sub.planTier as PlanTier) || "free",
+      aiCreditsRemaining: sub.aiCreditsRemaining,
+      aiUsedThisMonth: sub.aiUsedThisMonth,
+      leadsThisMonth: sub.leadsThisMonth,
+      maxActiveDomains: sub.maxActiveDomains,
+      currentPeriodEnd: sub.currentPeriodEnd?.toISOString(),
+      status: (sub.status as StoredSubscription["status"]) || "active",
+      updatedAt: sub.updatedAt.toISOString(),
+    };
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    let sub = subs.find((s) => s.userId === userId);
+    if (!sub) {
+      sub = {
+        id: `sub_${crypto.randomBytes(6).toString("hex")}`,
+        userId,
+        planTier: "free",
+        aiCreditsRemaining: PLAN_LIMITS.free.maxAiPerMonth,
+        aiUsedThisMonth: 0,
+        leadsThisMonth: 0,
+        maxActiveDomains: PLAN_LIMITS.free.maxDomains,
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      };
+      subs.push(sub);
+      await writeJson(SUBSCRIPTIONS_FILE, subs);
+    }
+    return sub;
+  });
+}
+
+export async function updateUserPlan(userId: string, planTier: PlanTier): Promise<StoredSubscription> {
+  const limits = PLAN_LIMITS[planTier] || PLAN_LIMITS.free;
+  const periodEnd = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  const prisma = getPrisma();
+  if (prisma) {
+    const sub = await prisma.subscription.upsert({
+      where: { userId },
+      update: {
+        planTier,
+        aiCreditsRemaining: limits.maxAiPerMonth,
+        maxActiveDomains: limits.maxDomains,
+        currentPeriodEnd: new Date(periodEnd),
+        status: "active",
+      },
+      create: {
+        userId,
+        planTier,
+        aiCreditsRemaining: limits.maxAiPerMonth,
+        maxActiveDomains: limits.maxDomains,
+        currentPeriodEnd: new Date(periodEnd),
+        status: "active",
+      },
+    });
+    return {
+      id: sub.id,
+      userId: sub.userId,
+      planTier: sub.planTier as PlanTier,
+      aiCreditsRemaining: sub.aiCreditsRemaining,
+      aiUsedThisMonth: sub.aiUsedThisMonth,
+      leadsThisMonth: sub.leadsThisMonth,
+      maxActiveDomains: sub.maxActiveDomains,
+      currentPeriodEnd: sub.currentPeriodEnd?.toISOString(),
+      status: "active",
+      updatedAt: sub.updatedAt.toISOString(),
+    };
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    let sub = subs.find((s) => s.userId === userId);
+    if (!sub) {
+      sub = {
+        id: `sub_${crypto.randomBytes(6).toString("hex")}`,
+        userId,
+        planTier,
+        aiCreditsRemaining: limits.maxAiPerMonth,
+        aiUsedThisMonth: 0,
+        leadsThisMonth: 0,
+        maxActiveDomains: limits.maxDomains,
+        currentPeriodEnd: periodEnd,
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      };
+      subs.push(sub);
+    } else {
+      sub.planTier = planTier;
+      sub.aiCreditsRemaining = limits.maxAiPerMonth;
+      sub.maxActiveDomains = limits.maxDomains;
+      sub.currentPeriodEnd = periodEnd;
+      sub.status = "active";
+      sub.updatedAt = new Date().toISOString();
+    }
+    await writeJson(SUBSCRIPTIONS_FILE, subs);
+    return sub;
+  });
+}
+
+export async function incrementAiUsage(userId: string): Promise<void> {
+  if (!userId) return;
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.subscription.updateMany({
+      where: { userId, aiCreditsRemaining: { gt: 0 } },
+      data: { aiUsedThisMonth: { increment: 1 }, aiCreditsRemaining: { decrement: 1 } },
+    });
+    return;
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    const sub = subs.find((s) => s.userId === userId);
+    if (sub) {
+      sub.aiUsedThisMonth += 1;
+      sub.aiCreditsRemaining = Math.max(0, sub.aiCreditsRemaining - 1);
+      sub.updatedAt = new Date().toISOString();
+      await writeJson(SUBSCRIPTIONS_FILE, subs);
+    }
+  });
+}
+
+export async function incrementLeadUsage(userId: string): Promise<void> {
+  if (!userId) return;
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.subscription.updateMany({
+      where: { userId },
+      data: { leadsThisMonth: { increment: 1 } },
+    });
+    return;
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    const sub = subs.find((s) => s.userId === userId);
+    if (sub) {
+      sub.leadsThisMonth += 1;
+      sub.updatedAt = new Date().toISOString();
+      await writeJson(SUBSCRIPTIONS_FILE, subs);
+    }
+  });
+}
+
+export async function createBillingOrder(userId: string, planTier: PlanTier, amount: number): Promise<StoredBillingOrder> {
+  const orderCode = Number(`${Date.now()}`.slice(-8)) + Math.floor(Math.random() * 90 + 10);
+  const prisma = getPrisma();
+  if (prisma) {
+    const created = await prisma.billingOrder.create({
+      data: { orderCode, userId, planTier, amount, status: "pending" },
+    });
+    return {
+      id: created.id,
+      orderCode: created.orderCode,
+      userId: created.userId,
+      planTier: created.planTier as PlanTier,
+      amount: created.amount,
+      status: "pending",
+      createdAt: created.createdAt.toISOString(),
+    };
+  }
+  return serialize(async () => {
+    const orders = await loadList<StoredBillingOrder>("orders", ORDERS_FILE);
+    const order: StoredBillingOrder = {
+      id: `ord_${crypto.randomBytes(5).toString("hex")}`,
+      orderCode,
+      userId,
+      planTier,
+      amount,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    orders.unshift(order);
+    await writeJson(ORDERS_FILE, orders);
+    return order;
+  });
+}
+
+export async function getBillingOrderByCode(orderCode: number): Promise<StoredBillingOrder | null> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const r = await prisma.billingOrder.findUnique({ where: { orderCode } });
+    if (!r) return null;
+    return {
+      id: r.id,
+      orderCode: r.orderCode,
+      userId: r.userId,
+      planTier: r.planTier as PlanTier,
+      amount: r.amount,
+      status: r.status as StoredBillingOrder["status"],
+      createdAt: r.createdAt.toISOString(),
+      paidAt: r.paidAt?.toISOString(),
+    };
+  }
+  const orders = await loadList<StoredBillingOrder>("orders", ORDERS_FILE);
+  return orders.find((o) => o.orderCode === orderCode) || null;
+}
+
+export async function listBillingOrders(userId: string): Promise<StoredBillingOrder[]> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const rows = await prisma.billingOrder.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      orderCode: r.orderCode,
+      userId: r.userId,
+      planTier: r.planTier as PlanTier,
+      amount: r.amount,
+      status: r.status as StoredBillingOrder["status"],
+      createdAt: r.createdAt.toISOString(),
+      paidAt: r.paidAt?.toISOString(),
+    }));
+  }
+  const orders = await loadList<StoredBillingOrder>("orders", ORDERS_FILE);
+  return orders.filter((o) => o.userId === userId).slice(0, 20);
+}
+
+export async function markOrderPaid(orderCode: number): Promise<StoredBillingOrder | null> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const found = await prisma.billingOrder.findUnique({ where: { orderCode } });
+    if (!found) return null;
+    if (found.status === "paid") {
+      return {
+        id: found.id,
+        orderCode: found.orderCode,
+        userId: found.userId,
+        planTier: found.planTier as PlanTier,
+        amount: found.amount,
+        status: "paid",
+        createdAt: found.createdAt.toISOString(),
+        paidAt: found.paidAt?.toISOString(),
+      };
+    }
+    const updated = await prisma.billingOrder.update({
+      where: { orderCode },
+      data: { status: "paid", paidAt: new Date() },
+    });
+    await updateUserPlan(updated.userId, updated.planTier as PlanTier);
+    return {
+      id: updated.id,
+      orderCode: updated.orderCode,
+      userId: updated.userId,
+      planTier: updated.planTier as PlanTier,
+      amount: updated.amount,
+      status: "paid",
+      createdAt: updated.createdAt.toISOString(),
+      paidAt: updated.paidAt?.toISOString(),
+    };
+  }
+  let targetUserId: string | null = null;
+  let targetTier: PlanTier | null = null;
+  const result = await serialize(async () => {
+    const orders = await loadList<StoredBillingOrder>("orders", ORDERS_FILE);
+    const found = orders.find((o) => o.orderCode === orderCode);
+    if (!found) return null;
+    if (found.status !== "paid") {
+      found.status = "paid";
+      found.paidAt = new Date().toISOString();
+      await writeJson(ORDERS_FILE, orders);
+      targetUserId = found.userId;
+      targetTier = found.planTier;
+    }
+    return found;
+  });
+  if (targetUserId && targetTier) {
+    await updateUserPlan(targetUserId, targetTier);
+  }
+  return result;
+}
