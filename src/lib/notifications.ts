@@ -107,3 +107,56 @@ export async function dispatchLeadWebhook(
   }
   return { success: false, error: lastError };
 }
+
+/**
+ * Gửi email Magic Link đăng nhập (qua Resend API hoặc in URL ở môi trường dev).
+ */
+export async function sendMagicLinkEmail(
+  recipientEmail: string,
+  magicUrl: string
+): Promise<{ success: boolean; mode: "resend" | "dev"; error?: string }> {
+  const to = recipientEmail.trim().toLowerCase();
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim() || "PromptToSite <onboarding@resend.dev>";
+
+  if (!apiKey) {
+    console.info(`[PromptToSite Magic Link Dev] Đăng nhập cho ${to}: ${magicUrl}`);
+    return { success: true, mode: "dev" };
+  }
+
+  try {
+    const html = `
+      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px">
+        <h2 style="color:#0f172a;margin:0 0 12px">Đăng nhập vào PromptToSite</h2>
+        <p style="color:#475569;line-height:1.6">Nhấp vào nút bên dưới để truy cập Web Studio của bạn. Liên kết có hiệu lực trong <strong>15 phút</strong> và chỉ dùng được một lần.</p>
+        <div style="margin:24px 0">
+          <a href="${escapeHtml(magicUrl)}" style="display:inline-block;background:#1d4ed8;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700">Đăng nhập ngay</a>
+        </div>
+        <p style="color:#94a3b8;font-size:12px">Nếu bạn không yêu cầu đăng nhập, vui lòng bỏ qua email này.</p>
+      </div>
+    `;
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject: "[PromptToSite] Liên kết đăng nhập của bạn",
+        html,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      return { success: false, mode: "resend", error: `Resend lỗi ${res.status}: ${errText}` };
+    }
+    return { success: true, mode: "resend" };
+  } catch (err: any) {
+    return { success: false, mode: "resend", error: err?.message || "Lỗi gửi email Magic Link" };
+  }
+}
+
+

@@ -1,27 +1,40 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { getOrCreateUser, ensureDefaultProject, StoredUser } from "./store";
+import { NextResponse } from "next/server";
+import { ensureDefaultProject, getOrCreateUser, StoredUser } from "./store";
 
 export const SESSION_COOKIE = "p2s_session";
-const SESSION_TTL_SEC = 24 * 3600; // 24 giờ
+export const OAUTH_STATE_COOKIE = "p2s_google_oauth";
+export const SESSION_TTL_SEC = 24 * 3600; // 24 giờ
 
 export interface SessionUser {
   id: string;
   email: string;
   fullName: string;
+  avatarUrl?: string;
   role: "user" | "admin";
   isDemo?: boolean;
   exp: number;
 }
 
-function getSecret(): string {
-  return process.env.AUTH_SECRET?.trim() || "prompttosite-dev-auth-secret-key-2026";
+export function getAuthSecret(): string {
+  const envSecret = process.env.AUTH_SECRET?.trim();
+  if (envSecret) return envSecret;
+  if (process.env.NODE_ENV === "production") {
+    console.warn("[PromptToSite Security] Thiếu AUTH_SECRET trong môi trường production!");
+  }
+  return "prompttosite-dev-auth-secret-key-2026";
 }
 
 export function isDemoModeEnabled(): boolean {
   const v = process.env.DEMO_MODE?.trim().toLowerCase();
+  if (v === "true" || v === "1") return true;
   if (v === "false" || v === "0") return false;
-  return true; // Mặc định bật trong môi trường demo/cục bộ nếu chưa tắt
+  return process.env.NODE_ENV !== "production";
+}
+
+export function isGoogleOAuthConfigured(): boolean {
+  return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
 }
 
 export function signSessionToken(payload: Omit<SessionUser, "exp">, ttlSec = SESSION_TTL_SEC): string {
@@ -30,7 +43,7 @@ export function signSessionToken(payload: Omit<SessionUser, "exp">, ttlSec = SES
     exp: Math.floor(Date.now() / 1000) + ttlSec,
   };
   const body = Buffer.from(JSON.stringify(data), "utf-8").toString("base64url");
-  const sig = crypto.createHmac("sha256", getSecret()).update(body).digest("base64url");
+  const sig = crypto.createHmac("sha256", getAuthSecret()).update(body).digest("base64url");
   return `${body}.${sig}`;
 }
 
@@ -38,7 +51,7 @@ export function verifySessionToken(token?: string | null): SessionUser | null {
   if (!token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
   if (!body || !sig) return null;
-  const expected = crypto.createHmac("sha256", getSecret()).update(body).digest("base64url");
+  const expected = crypto.createHmac("sha256", getAuthSecret()).update(body).digest("base64url");
   try {
     if (
       sig.length !== expected.length ||
@@ -54,33 +67,54 @@ export function verifySessionToken(token?: string | null): SessionUser | null {
   }
 }
 
+export function setSessionCookie(res: NextResponse, token: string): void {
+  res.cookies.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL_SEC,
+    secure: process.env.NODE_ENV === "production",
+  });
+}
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: process.env.NODE_ENV === "production",
+  });
+}
+
 /**
  * Lấy thông tin người dùng hiện tại từ cookie phiên làm việc.
- * Nếu đang bật DEMO_MODE và chưa có cookie, trả về tài khoản Demo mặc định
- * để trải nghiệm chấm thi/demo không bị gián đoạn.
+ * Không tự động đăng nhập ngầm khi thiếu cookie để đảm bảo cô lập dữ liệu thật.
  */
 export async function getCurrentUser(): Promise<SessionUser | null> {
   try {
     const cookieStore = cookies();
     const raw = cookieStore.get(SESSION_COOKIE)?.value;
-    const verified = verifySessionToken(raw);
-    if (verified) return verified;
+    return verifySessionToken(raw);
   } catch {
-    // Khi gọi ngoài ngữ cảnh request
+    return null;
   }
+}
 
-  if (isDemoModeEnabled()) {
-    const u = await getOrCreateUser("demo@prompttosite.vn", "Khách Dùng Thử (Demo)");
-    return {
-      id: u.id,
-      email: u.email,
-      fullName: u.fullName,
-      role: u.role,
-      isDemo: true,
-      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC,
-    };
-  }
-  return null;
+export async function createSessionForUser(
+  user: StoredUser,
+  isDemo = false
+): Promise<{ user: StoredUser; token: string; defaultProjectId: string }> {
+  const proj = await ensureDefaultProject(user.id);
+  const token = signSessionToken({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    avatarUrl: user.avatarUrl,
+    role: user.role,
+    isDemo,
+  });
+  return { user, token, defaultProjectId: proj.id };
 }
 
 export async function loginAndCreateDefaultProject(
@@ -89,13 +123,5 @@ export async function loginAndCreateDefaultProject(
   isDemo = false
 ): Promise<{ user: StoredUser; token: string; defaultProjectId: string }> {
   const user = await getOrCreateUser(email, fullName);
-  const proj = await ensureDefaultProject(user.id);
-  const token = signSessionToken({
-    id: user.id,
-    email: user.email,
-    fullName: user.fullName,
-    role: user.role,
-    isDemo,
-  });
-  return { user, token, defaultProjectId: proj.id };
+  return createSessionForUser(user, isDemo);
 }
