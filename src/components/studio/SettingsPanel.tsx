@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, KeyRound, Loader2, Mail, Plug, Plus, Send, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 
 export interface StudioSettings {
@@ -61,6 +61,15 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
   const [webhookActive, setWebhookActive] = useState(false);
   const [webhookMsg, setWebhookMsg] = useState<string | null>(null);
 
+  // Tên miền riêng & Caddy On-Demand TLS (Phase 3)
+  const [customDomain, setCustomDomain] = useState("");
+  const [domainVerifyCode, setDomainVerifyCode] = useState("");
+  const [domainStatus, setDomainStatus] = useState<"pending" | "verified" | "active">("pending");
+  const [cnameTarget, setCnameTarget] = useState("cname.prompttosite.vn");
+  const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [savingDomain, setSavingDomain] = useState(false);
+  const [verifyingDomain, setVerifyingDomain] = useState(false);
+
   useEffect(() => {
     setOrigin(window.location.origin);
     fetch("/api/tokens")
@@ -88,6 +97,18 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
           setWebhookUrl(d.webhook?.url || "");
           setMaskedWebhookSecret(d.webhook?.maskedSecret || "");
           setWebhookActive(Boolean(d.webhook?.isActive));
+        }
+      })
+      .catch(() => {});
+
+    fetch(`/api/domains${qs}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success) {
+          setCustomDomain(d.customDomain || "");
+          setDomainVerifyCode(d.domainVerifyCode || "");
+          setDomainStatus(d.domainStatus || "pending");
+          if (d.cnameTarget) setCnameTarget(d.cnameTarget);
         }
       })
       .catch(() => {});
@@ -529,8 +550,103 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
           </div>
         </div>
         <p className="text-[10px] text-slate-400">
-          Công cụ: generate_landing_page, update_landing_page_block, publish_landing_page, get_crm_leads.
+          Công cụ: list_blocks, read_block, patch_block, reorder_blocks, deploy_site, generate_landing_page, publish_landing_page, get_crm_leads.
         </p>
+      </Section>
+
+      <Section
+        icon={<Globe className="w-4 h-4 text-cyan-600" />}
+        title="Tên miền riêng & SSL tự động (Caddy)"
+        desc="Trỏ CNAME + TXT để gắn tên miền của riêng bạn và tự động cấp chứng chỉ HTTPS."
+      >
+        <div className="flex gap-2">
+          <input
+            value={customDomain}
+            onChange={(e) => setCustomDomain(e.target.value)}
+            placeholder="khuyenmai.thuonghieu.vn"
+            className="field flex-1 text-xs font-mono"
+          />
+          <button
+            type="button"
+            disabled={savingDomain}
+            onClick={async () => {
+              setSavingDomain(true);
+              setDomainMsg(null);
+              const res = await fetch("/api/domains", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ projectId, domain: customDomain }),
+              });
+              const d = await res.json();
+              setSavingDomain(false);
+              if (!res.ok || !d.success) {
+                setDomainMsg({ ok: false, text: d.error || "Không lưu được tên miền." });
+                return;
+              }
+              setCustomDomain(d.customDomain || "");
+              setDomainVerifyCode(d.domainVerifyCode || "");
+              setDomainStatus(d.domainStatus || "pending");
+              setDomainMsg({ ok: true, text: "Đã lưu tên miền. Hãy tạo 2 bản ghi DNS bên dưới rồi bấm Kiểm tra DNS." });
+            }}
+            className="btn-primary px-3 py-2 text-xs flex-shrink-0"
+          >
+            {savingDomain ? "..." : "Lưu"}
+          </button>
+        </div>
+
+        {customDomain && domainVerifyCode && (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-700">Trạng thái SSL:</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                  domainStatus === "verified" || domainStatus === "active"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-amber-100 text-amber-700"
+                }`}
+              >
+                {domainStatus === "verified" || domainStatus === "active" ? "Đã xác minh DNS" : "Chờ xác minh TXT"}
+              </span>
+            </div>
+            <div className="space-y-1 font-mono text-[10px] text-slate-600">
+              <p>
+                <strong>CNAME:</strong> {customDomain} → <span className="text-blue-700">{cnameTarget}</span>
+              </p>
+              <p className="break-all">
+                <strong>TXT:</strong> _p2s-verify.{customDomain} → <span className="text-blue-700">{domainVerifyCode}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={verifyingDomain}
+              onClick={async () => {
+                setVerifyingDomain(true);
+                setDomainMsg(null);
+                const res = await fetch("/api/domains/verify", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ projectId }),
+                });
+                const d = await res.json();
+                setVerifyingDomain(false);
+                if (!res.ok || !d.success) {
+                  setDomainMsg({ ok: false, text: d.error || "Chưa xác minh được DNS." });
+                  return;
+                }
+                setDomainStatus("verified");
+                setDomainMsg({ ok: true, text: d.message || "Đã xác minh DNS thành công!" });
+              }}
+              className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+            >
+              {verifyingDomain ? "Đang kiểm tra DNS..." : "Kiểm tra DNS & Kích hoạt SSL"}
+            </button>
+          </div>
+        )}
+        {domainMsg && (
+          <p className={`text-[11px] font-semibold ${domainMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>
+            {domainMsg.text}
+          </p>
+        )}
       </Section>
     </div>
   );
