@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "theme": {
+    "brandName": "NextGen <script>alert(1)</script> Academy",
+    "primaryColorHex": "#1d4ed8",
+    "accentColorHex": "#0284c7",
+    "hidePlatformBadge": true
+  },
+  "blocks": [
+    {
+      "id": "blk_hero",
+      "type": "hero",
+      "variant": "dark-spotlight",
+      "visible": true,
+      "props": {
+        "badge": "Khóa học AI",
+        "headline": "Làm chủ AI <img src=x onerror=alert(1)>",
+        "subheadline": "Thực hành 30 ngày cùng Mentor",
+        "primaryCta": "Học thử",
+        "secondaryCta": "Giáo trình",
+        "trustNote": "8.500+ học viên",
+        "heroImage": "javascript:alert(1)",
+        "cardTitle": "Mentor 1:1",
+        "cardSubtitle": "Hỗ trợ trọn đời"
+      }
+    },
+    {
+      "id": "blk_footer",
+      "type": "footer",
+      "variant": "detailed-legal",
+      "visible": true,
+      "props": {
+        "brandName": "NextGen Academy",
+        "hotline": "0912.333.444",
+        "email": "hi@nextgen.vn",
+        "address": "Hà Nội",
+        "businessInfo": "Công ty TNHH NextGen",
+        "copyright": "© 2026 NextGen"
+      }
+    }
+  ]
+}
