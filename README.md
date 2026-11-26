@@ -81,8 +81,24 @@ Mở trình duyệt truy cập: **[http://localhost:3000](http://localhost:3000)
 
 ### Bước 4: Triển khai lên Vercel để quét QR trên điện thoại
 1. Đẩy mã nguồn lên GitHub và import kho vào **Vercel** (chọn Root Directory là `mvp`).
-2. Khai báo các biến môi trường trong `.env.example` (`DATABASE_URL`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `DEMO_MODE=true`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`).
+2. Khai báo các biến môi trường trong `.env.example` (`DATABASE_URL`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `DEMO_MODE=false`, `GOOGLE_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `R2_*`, `PAYOS_*`, `UPSTASH_REDIS_REST_*`).
 3. Bấm **Deploy** — mã QR tạo từ nút **Xuất bản** sẽ dùng tên miền HTTPS công khai, quét được ngay bằng 4G trên mọi điện thoại.
+
+### Bước 5: Nâng cấp Kiến trúc v2.0 (Go Native Harness + R2 + Caddy SSL + Full VPS)
+1. **Kho 9 Block v2:** Nguồn template chuẩn tại `shared/blocks/` (đồng bộ sang TypeScript & Go bằng `node shared/blocks/sync.mjs`).
+2. **Chạy Go Native Harness & Caddy trên VPS (tách đôi Vercel + VPS):**
+   ```bash
+   cd deploy
+   cp .env.vps.example ../.env.vps
+   docker compose up -d
+   ```
+   Sau đó khai báo `HARNESS_URL` và `HARNESS_HMAC_SECRET` trên Vercel Studio.
+3. **Chế độ gộp 1 VPS (`--profile full-vps`, tiết kiệm \$20/tháng Vercel Pro khi thương mại hóa):**
+   ```bash
+   cd deploy
+   docker compose --profile full-vps up -d --build
+   ```
+4. **Thanh toán PayOS:** Thiết lập `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` và trỏ webhook PayOS về `https://<domain>/api/billing/webhook`.
 
 ---
 
