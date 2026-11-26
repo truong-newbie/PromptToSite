@@ -1,4 +1,4 @@
-import { TemplateBlockConfig } from "./blocks/template-engine";
+import { BlockDocumentV2, TemplateBlockConfig, isBlockDocumentV2 } from "./blocks/template-engine";
 
 export interface ModerationResult {
   allowed: boolean;
@@ -26,7 +26,28 @@ const PHISHING_PATTERNS: { pattern: RegExp; reason: string }[] = [
 const SENSITIVE_BRANDS_RE = /\b(vietcombank|techcombank|bidv|vpbank|mbbank|acb|tpbank|agribank|sacombank|vietinbank|momo|zalopay|vnpay|meta|paypal)\b/i;
 const AUTH_VERIFY_RE = /\b(xác\s*minh\s*tài\s*khoản|khóa\s*tài\s*khoản|cập\s*nhật\s*sinh\s*trắc\s*học|đăng\s*nhập\s*ngân\s*hàng|nhận\s*quà\s*tri\s*ân\s*ngân\s*hàng|hoàn\s*tiền\s*thẻ)\b/i;
 
-function flattenConfigText(cfg: TemplateBlockConfig): string {
+function collectStrings(val: unknown, out: string[]): void {
+  if (typeof val === "string") {
+    if (val.trim()) out.push(val);
+    return;
+  }
+  if (Array.isArray(val)) {
+    for (const item of val) collectStrings(item, out);
+    return;
+  }
+  if (val && typeof val === "object") {
+    for (const v of Object.values(val)) collectStrings(v, out);
+  }
+}
+
+function flattenConfigText(cfg: TemplateBlockConfig | BlockDocumentV2): string {
+  if (isBlockDocumentV2(cfg)) {
+    const parts: string[] = [cfg.theme.brandName];
+    for (const blk of cfg.blocks) {
+      collectStrings(blk.props, parts);
+    }
+    return parts.join(" \n ");
+  }
   const parts: string[] = [
     cfg.brandName,
     cfg.tagline,
@@ -42,9 +63,9 @@ function flattenConfigText(cfg: TemplateBlockConfig): string {
 }
 
 /**
- * Kiểm duyệt cấu hình Landing Page trước khi cho phép Xuất bản công khai (Mục C1).
+ * Kiểm duyệt cấu hình Landing Page (v1 hoặc BlockDocumentV2) trước khi cho phép Xuất bản công khai (Mục C1).
  */
-export async function moderateLandingPage(cfg: TemplateBlockConfig): Promise<ModerationResult> {
+export async function moderateLandingPage(cfg: TemplateBlockConfig | BlockDocumentV2): Promise<ModerationResult> {
   const fullText = flattenConfigText(cfg);
 
   for (const rule of PHISHING_PATTERNS) {
@@ -103,3 +124,4 @@ export async function moderateLandingPage(cfg: TemplateBlockConfig): Promise<Mod
 
   return { allowed: true };
 }
+
