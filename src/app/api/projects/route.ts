@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertCanCreateProject, getUsageSummary } from "@/lib/quota";
 import { createProject, deleteProject, getLeads, listProjects, renameProject } from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { INDUSTRY_PRESETS } from "@/lib/blocks/template-engine";
@@ -10,9 +11,10 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
-  const [projects, leads] = await Promise.all([
+  const [projects, leads, quota] = await Promise.all([
     listProjects(user.id),
     getLeads({ userId: user.id }),
+    getUsageSummary(user.id),
   ]);
 
   const items = projects.map((p) => ({
@@ -27,13 +29,21 @@ export async function GET() {
     updatedAt: p.updatedAt,
   }));
 
-  return NextResponse.json({ success: true, projects: items });
+  return NextResponse.json({ success: true, projects: items, quota });
 }
 
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
+
+    const check = await assertCanCreateProject(user.id);
+    if (!check.allowed) {
+      return NextResponse.json(
+        { error: check.error, upgradeRequired: true, limitType: check.limitType },
+        { status: check.status }
+      );
+    }
 
     const body = await req.json().catch(() => ({}));
     const industry: IndustryType = body.industry in INDUSTRY_PRESETS ? body.industry : "spa";

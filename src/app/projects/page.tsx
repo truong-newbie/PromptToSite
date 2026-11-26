@@ -43,6 +43,8 @@ export default function ProjectsPage() {
   const [newName, setNewName] = useState("");
   const [newIndustry, setNewIndustry] = useState<IndustryType>("spa");
   const [creating, setCreating] = useState(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [quotaInfo, setQuotaInfo] = useState<{ planName: string; projectsCount: number; maxProjects: number; aiCreditsRemaining: number } | null>(null);
 
   const loadProjects = async () => {
     setLoading(true);
@@ -51,6 +53,14 @@ export default function ProjectsPage() {
       const data = await res.json();
       if (data.success && Array.isArray(data.projects)) {
         setProjects(data.projects);
+      }
+      if (data.quota?.planInfo && data.quota?.usage) {
+        setQuotaInfo({
+          planName: data.quota.planInfo.name,
+          projectsCount: data.quota.usage.projectsCount,
+          maxProjects: data.quota.usage.maxProjects,
+          aiCreditsRemaining: data.quota.usage.aiCreditsRemaining,
+        });
       }
     } finally {
       setLoading(false);
@@ -64,6 +74,7 @@ export default function ProjectsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
+    setQuotaError(null);
     try {
       const res = await fetch("/api/projects", {
         method: "POST",
@@ -71,6 +82,10 @@ export default function ProjectsPage() {
         body: JSON.stringify({ name: newName.trim() || undefined, industry: newIndustry }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setQuotaError(data.error || "Không thể tạo dự án mới.");
+        return;
+      }
       if (data.success && data.project) {
         router.push(`/?project=${encodeURIComponent(data.project.id)}`);
       }
@@ -122,6 +137,34 @@ export default function ProjectsPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+        {quotaInfo && (
+          <div className="bg-white rounded-2xl border border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-bold text-slate-900">
+                Gói hiện tại: <span className="text-blue-600">{quotaInfo.planName}</span>
+              </span>
+              <span className="text-slate-600">
+                Dự án: <strong>{quotaInfo.projectsCount}/{quotaInfo.maxProjects >= 9999 ? "∞" : quotaInfo.maxProjects}</strong>
+              </span>
+              <span className="text-slate-600">
+                Lượt AI còn lại: <strong>{quotaInfo.aiCreditsRemaining >= 999999 ? "∞" : quotaInfo.aiCreditsRemaining}</strong>
+              </span>
+            </div>
+            <Link href="/pricing" className="text-blue-600 font-bold hover:underline">
+              Nâng cấp gói →
+            </Link>
+          </div>
+        )}
+
+        {quotaError && (
+          <div className="rounded-2xl bg-amber-50 border border-amber-300 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+            <span className="font-semibold">{quotaError}</span>
+            <Link href="/pricing" className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold">
+              Xem bảng giá &amp; Nâng cấp
+            </Link>
+          </div>
+        )}
+
         {/* Khung tạo dự án mới */}
         <form
           onSubmit={handleCreate}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendTelegramNotification } from "@/lib/telegram";
-import { addLead, getLeads, getProjectIntegration, getPublished, getSite } from "@/lib/store";
+import { addLead, getLeads, getProjectById, getProjectIntegration, getPublished, getSite, incrementLeadUsage } from "@/lib/store";
 import { decryptSecret } from "@/lib/crypto";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
@@ -71,6 +71,13 @@ export async function POST(req: Request) {
       userAgent: req.headers.get("user-agent") || undefined,
     });
 
+    if (projectId && projectId !== "proj_default") {
+      const ownerProj = await getProjectById(projectId).catch(() => null);
+      if (ownerProj?.userId) {
+        void incrementLeadUsage(ownerProj.userId);
+      }
+    }
+
     const telegramNotification = await sendTelegramNotification(lead, botToken, chatId);
 
     // Gửi thông báo Email & Webhook bất đồng bộ (không chặn phản hồi form của khách) (C3)
@@ -112,9 +119,10 @@ function csvCell(value: unknown): string {
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get("projectId") || undefined;
-    const leads = await getLeads({ projectId, userId: user?.id });
+    const leads = await getLeads({ projectId, userId: user.id });
 
     if (searchParams.get("export") === "csv") {
       const header = ["STT", "Thời Gian Đăng Ký", "Họ Và Tên", "Số Điện Thoại", "Ghi Chú Nhu Cầu", "Dự Án / Thương Hiệu"]
