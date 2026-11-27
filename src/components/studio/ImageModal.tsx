@@ -50,11 +50,12 @@ const INDUSTRY_UNSPLASH: Record<IndustryType, { label: string; url: string }[]> 
 interface Props {
   open: boolean;
   industry: IndustryType;
+  title?: string;
   onClose: () => void;
   onSelect: (url: string) => void;
 }
 
-export function ImageModal({ open, industry, onClose, onSelect }: Props) {
+export function ImageModal({ open, industry, title = "Đổi ảnh Hero của trang", onClose, onSelect }: Props) {
   const [uploading, setUploading] = useState(false);
   const [customUrl, setCustomUrl] = useState("");
   const [error, setError] = useState("");
@@ -105,7 +106,7 @@ export function ImageModal({ open, industry, onClose, onSelect }: Props) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Đổi ảnh Hero của trang"
+      aria-label={title}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -114,7 +115,7 @@ export function ImageModal({ open, industry, onClose, onSelect }: Props) {
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-blue-600" />
-            <h3 className="text-sm font-extrabold text-slate-900">Đổi ảnh Hero của trang</h3>
+            <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
           </div>
           <button
             type="button"

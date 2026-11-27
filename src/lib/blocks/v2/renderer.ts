@@ -1,5 +1,5 @@
 import { BLOCK_TEMPLATES, SHELL_TEMPLATE } from "./template-bundle";
-import { BlockDocumentV2, BlockItem } from "./types";
+import { BlockDocumentV2, BlockItem, resolveFontOption } from "./types";
 import { buildPixelSnippet } from "../../analytics-snippet";
 import { normalizeMarketingConfig } from "../../marketing";
 
@@ -178,9 +178,20 @@ export function renderBlockDocumentHtml(doc: BlockDocumentV2, options?: RenderV2
   const ogImage = marketing?.ogImage || (typeof hero?.props?.heroImage === "string" ? hero.props.heroImage : "");
   const ogUrl = options?.canonicalUrl || "";
   const pixelSnippet = !isEdit && !options?.disablePixels && marketing ? buildPixelSnippet(marketing) : "";
+  const fontOpt = resolveFontOption(doc.theme.fontFamily);
 
   return renderTemplateString(SHELL_TEMPLATE, {
-    meta: { title, description, hotline, ogTitle, ogDescription, ogImage, ogUrl },
+    meta: {
+      title,
+      description,
+      hotline,
+      ogTitle,
+      ogDescription,
+      ogImage,
+      ogUrl,
+      googleFontHref: fontOpt.googleHref,
+      fontCss: fontOpt.cssFamily,
+    },
     theme: {
       brandName,
       primaryColorHex: doc.theme.primaryColorHex || "#1d4ed8",

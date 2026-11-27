@@ -1,4 +1,4 @@
-import { BlockDocumentV2, BlockItem, BlockType } from "./types";
+import { BlockDocumentV2, BlockItem, BlockType, resolveFontOption } from "./types";
 
 function cloneDoc(doc: BlockDocumentV2): BlockDocumentV2 {
   return JSON.parse(JSON.stringify(doc)) as BlockDocumentV2;
@@ -38,9 +38,15 @@ export function applyBlockFieldEdit(
   const block = next.blocks.find((b) => b.id === blockId);
   if (!block) return doc;
 
-  if (fieldPath === "heroImage") {
-    const prevImg = String(block.props.heroImage || "");
-    block.props.heroImage = safeImageUrl(v, prevImg);
+  if (
+    fieldPath === "heroImage" ||
+    fieldPath === "beforeImage" ||
+    fieldPath === "afterImage" ||
+    /(?:^|\.)image$/i.test(fieldPath)
+  ) {
+    const safe = safeImageUrl(v, "");
+    if (!safe) return doc;
+    if (!setNestedValue(block.props, fieldPath, safe)) return doc;
     return next;
   }
 
@@ -182,6 +188,10 @@ export function addBlockListItem(doc: BlockDocumentV2, blockId: string): BlockDo
     pricing: { name: "Gói Mở Rộng", price: "990.000đ", originalPrice: "1.490.000đ", desc: "Trải nghiệm trọn vẹn dịch vụ cao cấp." },
     testimonials: { name: "Khách hàng mới", role: "Khách hàng thân thiết", comment: "Dịch vụ rất tận tâm và chuyên nghiệp.", rating: 5 },
     faq: { question: "Thời gian hỗ trợ và bảo hành như thế nào?", answer: "Chúng tôi hỗ trợ trực tiếp 7 ngày/tuần qua hotline và bảo hành theo văn bản cam kết." },
+    gallery: {
+      image: "https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=1200&q=80",
+      caption: "Hình ảnh thực tế mới",
+    },
   };
   if (sample[b.type]) {
     b.props.items.push({ ...sample[b.type] });
@@ -212,5 +222,11 @@ export function patchSingleBlockProps(
   if ((b.type === "navbar" || b.type === "footer") && typeof newProps.brandName === "string") {
     next.theme.brandName = newProps.brandName;
   }
+  return next;
+}
+
+export function applyThemeFont(doc: BlockDocumentV2, fontId: string): BlockDocumentV2 {
+  const next = cloneDoc(doc);
+  next.theme.fontFamily = resolveFontOption(fontId).id;
   return next;
 }
