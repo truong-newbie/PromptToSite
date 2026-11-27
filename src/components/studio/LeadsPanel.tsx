@@ -22,8 +22,17 @@ interface Props {
 export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], onLeadsChange }: Props) {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string>(currentProjectId || "all");
+  const [utmFilter, setUtmFilter] = useState<string>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const utmSources = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of leads) {
+      if (l.attribution?.utmSource) set.add(l.attribution.utmSource);
+    }
+    return Array.from(set).sort();
+  }, [leads]);
 
   useEffect(() => {
     try {
@@ -43,15 +52,19 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
     const q = query.trim().toLowerCase();
     return leads.filter((l) => {
       if (projectFilter !== "all" && l.projectId && l.projectId !== projectFilter) return false;
+      if (utmFilter === "__direct__" && l.attribution?.utmSource) return false;
+      if (utmFilter !== "all" && utmFilter !== "__direct__" && l.attribution?.utmSource !== utmFilter) return false;
       if (!q) return true;
       return (
         l.fullName.toLowerCase().includes(q) ||
         l.phone.includes(q) ||
         (l.note || "").toLowerCase().includes(q) ||
-        (l.projectName || "").toLowerCase().includes(q)
+        (l.projectName || "").toLowerCase().includes(q) ||
+        (l.attribution?.utmSource || "").toLowerCase().includes(q) ||
+        (l.attribution?.utmCampaign || "").toLowerCase().includes(q)
       );
     });
-  }, [leads, query, projectFilter]);
+  }, [leads, query, projectFilter, utmFilter]);
 
   const handleStatusChange = async (leadId: string, status: LeadStatus) => {
     const res = await fetch(`/api/leads/${encodeURIComponent(leadId)}`, {
@@ -141,6 +154,23 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
           </select>
         )}
 
+        {utmSources.length > 0 && (
+          <select
+            value={utmFilter}
+            onChange={(e) => setUtmFilter(e.target.value)}
+            className="field py-1.5 text-xs"
+            aria-label="Lọc theo nguồn UTM"
+          >
+            <option value="all">Mọi nguồn truy cập</option>
+            {utmSources.map((src) => (
+              <option key={src} value={src}>
+                Nguồn UTM: {src}
+              </option>
+            ))}
+            <option value="__direct__">Truy cập trực tiếp (không có UTM)</option>
+          </select>
+        )}
+
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -191,6 +221,22 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
                 </div>
 
                 {l.note && <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 leading-relaxed">{l.note}</p>}
+
+                {(l.attribution?.utmSource || l.attribution?.utmCampaign || l.attribution?.selectedPackage) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    {l.attribution.utmSource && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                        UTM: {l.attribution.utmSource}
+                        {l.attribution.utmCampaign ? ` · ${l.attribution.utmCampaign}` : ""}
+                      </span>
+                    )}
+                    {l.attribution.selectedPackage && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                        Gói: {l.attribution.selectedPackage}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <select

@@ -1,5 +1,23 @@
 import crypto from "crypto";
-import { LeadStatus, LeadSubmission } from "../types";
+import { LeadAttribution, LeadStatus, LeadSubmission } from "../types";
+
+function extractAttribution(data: unknown): LeadAttribution | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const raw = (data as Record<string, any>).attribution;
+  if (!raw || typeof raw !== "object") return undefined;
+  const pick = (k: keyof LeadAttribution, max = 100) =>
+    typeof raw[k] === "string" && raw[k].trim() ? raw[k].trim().slice(0, max) : undefined;
+  const out: LeadAttribution = {
+    ...(pick("utmSource") ? { utmSource: pick("utmSource") } : {}),
+    ...(pick("utmMedium") ? { utmMedium: pick("utmMedium") } : {}),
+    ...(pick("utmCampaign") ? { utmCampaign: pick("utmCampaign") } : {}),
+    ...(pick("utmContent") ? { utmContent: pick("utmContent") } : {}),
+    ...(pick("utmTerm") ? { utmTerm: pick("utmTerm") } : {}),
+    ...(pick("referrer", 200) ? { referrer: pick("referrer", 200) } : {}),
+    ...(pick("selectedPackage") ? { selectedPackage: pick("selectedPackage") } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 import { getPrisma } from "../db";
 import {
   LEADS_FILE,
@@ -41,6 +59,7 @@ export async function getLeads(opts?: { projectId?: string; userId?: string }): 
       submittedAt: r.submittedAt,
       createdAt: r.createdAt.toISOString(),
       monthlySeq: r.monthlySeq,
+      attribution: extractAttribution(r.data),
     }));
   }
 
@@ -97,7 +116,12 @@ export function addLead(
           userAgent: input.userAgent || null,
           submittedAt,
           monthlySeq,
-          data: { fullName: input.fullName, phone: input.phone, note: input.note },
+          data: {
+            fullName: input.fullName,
+            phone: input.phone,
+            note: input.note ?? null,
+            ...(input.attribution ? { attribution: { ...input.attribution } as Record<string, string> } : {}),
+          },
         },
       });
       return {
@@ -113,6 +137,7 @@ export function addLead(
         submittedAt: created.submittedAt,
         createdAt: created.createdAt.toISOString(),
         monthlySeq: created.monthlySeq,
+        attribution: extractAttribution(created.data),
       };
     }
 
@@ -143,6 +168,7 @@ export function addLead(
       submittedAt,
       createdAt: now.toISOString(),
       monthlySeq: maxSeq + 1,
+      ...(input.attribution ? { attribution: input.attribution } : {}),
     };
     leads.unshift(lead);
     mem.leads = leads;

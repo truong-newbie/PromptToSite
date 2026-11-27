@@ -77,6 +77,21 @@ export async function POST(req: Request) {
     if (!botToken && published?.telegram?.botToken) botToken = published.telegram.botToken;
     if (!chatId && published?.telegram?.chatId) chatId = published.telegram.chatId;
 
+    const rawAttr = body.attribution && typeof body.attribution === "object" ? body.attribution : null;
+    const pickAttr = (k: string, max = 100) =>
+      rawAttr && typeof rawAttr[k] === "string" && rawAttr[k].trim() ? rawAttr[k].trim().slice(0, max) : undefined;
+    const attribution = rawAttr
+      ? {
+          ...(pickAttr("utmSource") ? { utmSource: pickAttr("utmSource") } : {}),
+          ...(pickAttr("utmMedium") ? { utmMedium: pickAttr("utmMedium") } : {}),
+          ...(pickAttr("utmCampaign") ? { utmCampaign: pickAttr("utmCampaign") } : {}),
+          ...(pickAttr("utmContent") ? { utmContent: pickAttr("utmContent") } : {}),
+          ...(pickAttr("utmTerm") ? { utmTerm: pickAttr("utmTerm") } : {}),
+          ...(pickAttr("referrer", 200) ? { referrer: pickAttr("referrer", 200) } : {}),
+          ...(pickAttr("selectedPackage") ? { selectedPackage: pickAttr("selectedPackage") } : {}),
+        }
+      : undefined;
+
     const lead = await addLead({
       projectId,
       projectName: brandName || published?.brandName || currentSite?.name || "Landing Page Bán Hàng",
@@ -87,6 +102,7 @@ export async function POST(req: Request) {
       consentAt: body.consentAt || new Date().toISOString(),
       ipAddress: ip,
       userAgent: req.headers.get("user-agent") || undefined,
+      attribution: attribution && Object.keys(attribution).length > 0 ? attribution : undefined,
     });
 
     let visibleLead = lead;
@@ -156,11 +172,33 @@ export async function GET(req: Request) {
           { status: 402 }
         );
       }
-      const header = ["STT", "Thời Gian Đăng Ký", "Họ Và Tên", "Số Điện Thoại", "Ghi Chú Nhu Cầu", "Dự Án / Thương Hiệu"]
+      const header = [
+        "STT",
+        "Thời Gian Đăng Ký",
+        "Họ Và Tên",
+        "Số Điện Thoại",
+        "Ghi Chú Nhu Cầu",
+        "Dự Án / Thương Hiệu",
+        "Nguồn (UTM Source)",
+        "Chiến dịch (UTM Campaign)",
+        "Gói quan tâm",
+      ]
         .map(csvCell)
         .join(",");
       const rows = leads.map((l, i) =>
-        [i + 1, l.submittedAt, l.fullName, `'${l.phone}`, l.note, l.projectName].map(csvCell).join(",")
+        [
+          i + 1,
+          l.submittedAt,
+          l.fullName,
+          `'${l.phone}`,
+          l.note,
+          l.projectName,
+          l.attribution?.utmSource || "",
+          l.attribution?.utmCampaign || "",
+          l.attribution?.selectedPackage || "",
+        ]
+          .map(csvCell)
+          .join(",")
       );
       const csv = "\uFEFF" + [header, ...rows].join("\r\n") + "\r\n";
 

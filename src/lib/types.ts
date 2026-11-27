@@ -22,6 +22,16 @@ export interface ProjectData {
   updatedAt: string;
 }
 
+export interface LeadAttribution {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  referrer?: string;
+  selectedPackage?: string;
+}
+
 export interface LeadSubmission {
   id: string;
   projectId?: string;
@@ -36,6 +46,7 @@ export interface LeadSubmission {
   createdAt?: string;
   monthlySeq?: number;
   locked?: boolean;
+  attribution?: LeadAttribution;
 }
 
 export interface GenerationRequest {
