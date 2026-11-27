@@ -16,6 +16,11 @@ interface AnalyticsData {
   totalLeads: number;
   conversionRate: number;
   daily: DailyMetric[];
+  utmBreakdown?: { source: string; count: number }[];
+  abSummary?: {
+    A: { views: number; leads: number; rate: number };
+    B: { views: number; leads: number; rate: number };
+  };
 }
 
 export function AnalyticsPanel({ projectId }: { projectId: string }) {
@@ -35,6 +40,8 @@ export function AnalyticsPanel({ projectId }: { projectId: string }) {
           totalLeads: d.totalLeads || 0,
           conversionRate: d.conversionRate || 0,
           daily: Array.isArray(d.daily) ? d.daily : [],
+          utmBreakdown: Array.isArray(d.utmBreakdown) ? d.utmBreakdown : [],
+          abSummary: d.abSummary,
         });
       }
     } finally {
@@ -192,6 +199,50 @@ export function AnalyticsPanel({ projectId }: { projectId: string }) {
           </svg>
         </div>
       </div>
+
+      {/* Thống kê nguồn khách UTM */}
+      {data?.utmBreakdown && data.utmBreakdown.length > 0 && (
+        <div className="p-4 rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft space-y-2.5">
+          <p className="text-xs font-bold text-slate-800">Nguồn khách hàng (7 ngày qua)</p>
+          <div className="space-y-2">
+            {data.utmBreakdown.map((u) => {
+              const pct = data.totalLeads > 0 ? Math.round((u.count / data.totalLeads) * 100) : 0;
+              return (
+                <div key={u.source} className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-700">{u.source}</span>
+                    <span className="font-mono text-slate-500">
+                      {u.count} khách ({pct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* So sánh A/B Test nếu có dữ liệu */}
+      {data?.abSummary && (data.abSummary.A.views > 0 || data.abSummary.B.views > 0) && (
+        <div className="p-4 rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft space-y-2.5">
+          <p className="text-xs font-bold text-slate-800">Hiệu quả thử nghiệm A/B (Hero)</p>
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            {(["A", "B"] as const).map((v) => {
+              const s = data.abSummary![v];
+              return (
+                <div key={v} className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1">
+                  <span className="text-[11px] font-extrabold text-slate-900">Bản {v}</span>
+                  <p className="text-[11px] text-slate-600">{s.views} xem · {s.leads} khách</p>
+                  <p className="text-sm font-black text-blue-700">{s.rate}%</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       </>
       )}
     </div>

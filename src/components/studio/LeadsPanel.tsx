@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, Inbox, Phone, Search, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Inbox, MessageCircle, Phone, Search, Sparkles, Trash2 } from "lucide-react";
 import { LeadStatus, LeadSubmission } from "@/lib/types";
 
 const STATUS_LABELS: Record<LeadStatus, { label: string; badgeClass: string }> = {
@@ -19,12 +19,49 @@ interface Props {
   onLeadsChange?: (next: LeadSubmission[]) => void;
 }
 
+function toZaloPhoneUrl(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, "");
+  if (digits.startsWith("84") && digits.length >= 10) {
+    return `https://zalo.me/0${digits.slice(2)}`;
+  }
+  return `https://zalo.me/${digits}`;
+}
+
+function buildSalesScripts(l: LeadSubmission): { title: string; text: string }[] {
+  const pkg = l.attribution?.selectedPackage ? ` về ${l.attribution.selectedPackage}` : "";
+  const brand = l.projectName || "bên mình";
+  return [
+    {
+      title: "1. Chào hỏi nhanh",
+      text: `Chào anh/chị ${l.fullName}, em nhắn từ ${brand}. Em vừa nhận được đăng ký tư vấn${pkg} của mình. Anh/chị tiện nghe máy hoặc trao đổi qua Zalo lúc này không ạ?`,
+    },
+    {
+      title: "2. Gửi báo giá & giữ ưu đãi",
+      text: `Dạ chào ${l.fullName}, gửi anh/chị thông tin chi tiết${pkg} tại ${brand}. Đăng ký trong hôm nay đang có ưu đãi giữ suất — mình cần em hỗ trợ chọn gói phù hợp nhất không ạ?`,
+    },
+    {
+      title: "3. Nhắc hẹn sau 24h",
+      text: `Chào anh/chị ${l.fullName}, em từ ${brand} nhắn lại nhẹ để xem mình còn quan tâm${pkg} không ạ. Nếu cần thêm hình ảnh thực tế hoặc bảng giá chi tiết, em gửi ngay cho mình tham khảo nhé!`,
+    },
+  ];
+}
+
 export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], onLeadsChange }: Props) {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string>(currentProjectId || "all");
   const [utmFilter, setUtmFilter] = useState<string>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [scriptLeadId, setScriptLeadId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const copyScript = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1500);
+    } catch {}
+  };
 
   const utmSources = useMemo(() => {
     const set = new Set<string>();
@@ -286,16 +323,67 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
                     <span>Nâng cấp để mở khóa</span>
                   </a>
                 ) : (
-                  <a
-                    href={`tel:${l.phone}`}
-                    className="flex items-center justify-between rounded-lg bg-blue-50 text-blue-700 px-3 py-2 text-xs font-bold hover:bg-blue-100 transition"
-                  >
-                    <span className="font-mono">{l.phone}</span>
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-3 h-3" />
-                      Gọi ngay
-                    </span>
-                  </a>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={`tel:${l.phone}`}
+                        className="flex-1 flex items-center justify-between rounded-lg bg-blue-50 text-blue-700 px-3 py-2 text-xs font-bold hover:bg-blue-100 transition"
+                      >
+                        <span className="font-mono">{l.phone}</span>
+                        <span className="flex items-center gap-1">
+                          <Phone className="w-3 h-3" />
+                          Gọi
+                        </span>
+                      </a>
+                      <a
+                        href={toZaloPhoneUrl(l.phone)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-2 rounded-lg bg-[#0068FF]/10 text-[#0068FF] hover:bg-[#0068FF]/20 text-xs font-bold inline-flex items-center gap-1 transition"
+                        title="Nhắn Zalo khách hàng"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Zalo
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setScriptLeadId((cur) => (cur === l.id ? null : l.id))}
+                        className={`px-2.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition ${
+                          scriptLeadId === l.id
+                            ? "bg-slate-900 text-white"
+                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
+                        title="Mẫu tin nhắn chốt đơn nhanh"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Kịch bản
+                      </button>
+                    </div>
+
+                    {scriptLeadId === l.id && (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-2">
+                        {buildSalesScripts(l).map((sc, sIdx) => {
+                          const cKey = `${l.id}-${sIdx}`;
+                          return (
+                            <div key={cKey} className="rounded-lg bg-white border border-slate-200/80 p-2 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold text-slate-700">{sc.title}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyScript(cKey, sc.text)}
+                                  className="text-[10px] font-bold text-blue-600 hover:underline inline-flex items-center gap-1"
+                                >
+                                  {copiedKey === cKey ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                  {copiedKey === cKey ? "Đã chép" : "Copy"}
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-slate-600 leading-relaxed">{sc.text}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             );

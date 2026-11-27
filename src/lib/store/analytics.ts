@@ -107,12 +107,31 @@ export async function getAnalyticsSummary(projectId?: string, siteSlug?: string,
   const totalLeads = leads.length;
   const conversionRate = totalViews > 0 ? Number(((totalLeads / totalViews) * 100).toFixed(1)) : 0;
 
+  const utmMap = new Map<string, number>();
+  for (const l of leads) {
+    const src = l.attribution?.utmSource || "Trực tiếp";
+    utmMap.set(src, (utmMap.get(src) || 0) + 1);
+  }
+  const utmBreakdown = Array.from(utmMap.entries())
+    .map(([source, count]) => ({ source, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const abEventsA = events.filter((e) => e.type === "pageview" && e.label === "ab:A").length;
+  const abEventsB = events.filter((e) => e.type === "pageview" && e.label === "ab:B").length;
+  const abLeadsA = leads.filter((l) => l.attribution?.abVariant === "A").length;
+  const abLeadsB = leads.filter((l) => l.attribution?.abVariant === "B").length;
+
   return {
     totalViews,
     totalClicks,
     totalLeads,
     conversionRate,
     daily,
+    utmBreakdown,
+    abSummary: {
+      A: { views: abEventsA, leads: abLeadsA, rate: abEventsA > 0 ? Number(((abLeadsA / abEventsA) * 100).toFixed(1)) : 0 },
+      B: { views: abEventsB, leads: abLeadsB, rate: abEventsB > 0 ? Number(((abLeadsB / abEventsB) * 100).toFixed(1)) : 0 },
+    },
   };
 }
 
