@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Check,
   ExternalLink,
   FolderKanban,
   Loader2,
@@ -12,6 +13,7 @@ import {
   Plus,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { IndustryType } from "@/lib/types";
@@ -45,6 +47,20 @@ export default function ProjectsPage() {
   const [creating, setCreating] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [quotaInfo, setQuotaInfo] = useState<{ planName: string; projectsCount: number; maxProjects: number; aiCreditsRemaining: number } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [savingRename, setSavingRename] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectCardItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDeleteTarget(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteTarget]);
 
   const loadProjects = async () => {
     setLoading(true);
@@ -94,29 +110,49 @@ export default function ProjectsPage() {
     }
   };
 
-  const handleRename = async (proj: ProjectCardItem) => {
-    const next = window.prompt("Nhập tên mới cho dự án:", proj.name);
-    if (!next || !next.trim() || next.trim() === proj.name) return;
-    const res = await fetch("/api/projects", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId: proj.id, name: next.trim() }),
-    });
-    const data = await res.json();
-    if (data.success) {
-      setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, name: next.trim() } : p)));
+  const startRename = (proj: ProjectCardItem) => {
+    setEditingId(proj.id);
+    setEditingName(proj.name);
+  };
+
+  const handleSaveRename = async (proj: ProjectCardItem) => {
+    const trimmed = editingName.trim();
+    if (!trimmed || trimmed === proj.name) {
+      setEditingId(null);
+      return;
+    }
+    setSavingRename(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: proj.id, name: trimmed }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setProjects((prev) => prev.map((p) => (p.id === proj.id ? { ...p, name: trimmed } : p)));
+      }
+    } finally {
+      setSavingRename(false);
+      setEditingId(null);
     }
   };
 
-  const handleDelete = async (proj: ProjectCardItem) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa dự án "${proj.name}"?`)) return;
-    await fetch(`/api/projects?id=${encodeURIComponent(proj.id)}`, { method: "DELETE" });
-    setProjects((prev) => prev.filter((p) => p.id !== proj.id));
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/projects?id=${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE" });
+      setProjects((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-6 flex items-center justify-between sticky top-0 z-40">
+    <div className="min-h-screen bg-slate-50 text-slate-800 overflow-x-hidden">
+      <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-40">
         <Link href="/" className="flex items-center gap-3 group">
           <PromptToSiteLogo className="w-9 h-9 group-hover:scale-105 transition-transform" />
           <div>
@@ -207,7 +243,24 @@ export default function ProjectsPage() {
           </div>
 
           {loading ? (
-            <p className="text-xs text-slate-400 py-10 text-center">Đang tải danh sách dự án...</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" aria-busy="true" aria-label="Đang tải danh sách dự án">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="bg-white rounded-3xl border border-slate-200/90 p-5 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-2xl skeleton flex-shrink-0" />
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-4 w-32 rounded skeleton" />
+                      <div className="h-3 w-20 rounded skeleton" />
+                    </div>
+                  </div>
+                  <div className="h-6 w-28 rounded-full skeleton" />
+                  <div className="pt-3 border-t border-slate-100 flex justify-between items-center">
+                    <div className="h-3 w-20 rounded skeleton" />
+                    <div className="h-9 w-28 rounded-xl skeleton" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {projects.map((p) => (
@@ -217,36 +270,77 @@ export default function ProjectsPage() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <span
                           className="w-9 h-9 rounded-2xl flex items-center justify-center text-white font-bold text-sm shadow-sm flex-shrink-0"
                           style={{ background: `linear-gradient(135deg, ${p.primaryColor}, ${p.secondaryColor})` }}
                         >
                           {Array.from(p.name.trim())[0]?.toUpperCase() || "P"}
                         </span>
-                        <div className="min-w-0">
-                          <h3 className="font-bold text-slate-900 text-sm truncate">{p.name}</h3>
-                          <span className="text-[11px] text-slate-400">{INDUSTRY_LABELS[p.industry] || p.industry}</span>
+                        <div className="min-w-0 flex-1">
+                          {editingId === p.id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleSaveRename(p);
+                              }}
+                              className="flex items-center gap-1"
+                            >
+                              <input
+                                autoFocus
+                                value={editingName}
+                                onChange={(e) => setEditingName(e.target.value)}
+                                onKeyDown={(e) => e.key === "Escape" && setEditingId(null)}
+                                className="w-full px-2 py-1 rounded-lg border border-blue-400 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                aria-label="Tên dự án mới"
+                              />
+                              <button
+                                type="submit"
+                                disabled={savingRename}
+                                className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex-shrink-0"
+                                aria-label="Lưu tên dự án"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingId(null)}
+                                className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 flex-shrink-0"
+                                aria-label="Hủy đổi tên"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <h3 className="font-bold text-slate-900 text-sm truncate">{p.name}</h3>
+                              <span className="text-[11px] text-slate-500">{INDUSTRY_LABELS[p.industry] || p.industry}</span>
+                            </>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleRename(p)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition"
-                          title="Đổi tên dự án"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        {projects.length > 1 && (
+                      {editingId !== p.id && (
+                        <div className="flex items-center gap-1 flex-shrink-0">
                           <button
-                            onClick={() => handleDelete(p)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                            title="Xóa dự án"
+                            onClick={() => startRename(p)}
+                            className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            title="Đổi tên dự án"
+                            aria-label="Đổi tên dự án"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                      </div>
+                          {projects.length > 1 && (
+                            <button
+                              onClick={() => setDeleteTarget(p)}
+                              className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              title="Xóa dự án"
+                              aria-label="Xóa dự án"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3 text-xs text-slate-500 pt-1">
@@ -273,7 +367,7 @@ export default function ProjectsPage() {
 
                     <Link
                       href={`/?project=${encodeURIComponent(p.id)}`}
-                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       <span>Mở trong Studio</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -285,6 +379,47 @@ export default function ProjectsPage() {
           )}
         </div>
       </main>
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDeleteTarget(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận xóa dự án"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 space-y-4 animate-pop"
+          >
+            <h3 className="text-base font-extrabold text-slate-900">
+              Xóa dự án “{deleteTarget.name}”?
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Thao tác này sẽ xóa vĩnh viễn dự án, trang đã xuất bản{deleteTarget.publishedSlug ? ` (/s/${deleteTarget.publishedSlug})` : ""} và toàn bộ{" "}
+              <strong>{deleteTarget.leadCount} khách hàng</strong> liên quan.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="btn-ghost min-h-[40px] px-4 py-2 text-xs"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Xóa dự án</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
