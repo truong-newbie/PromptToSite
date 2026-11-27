@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Coffee, Flower2, GraduationCap, ImagePlus, LayoutTemplate, Loader2, Shirt, Sparkles, X } from "lucide-react";
+import { ArrowUp, Check, Coffee, Flower2, GraduationCap, ImagePlus, LayoutTemplate, Loader2, Shirt, Sparkles, Wand2, X } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
+import { OnboardingWizard } from "./OnboardingWizard";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -67,8 +68,23 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState<ChatImageAttachment | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [showWizard, setShowWizard] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const skipped = sessionStorage.getItem("p2s_onboarding_skipped");
+      if (!skipped && messages.length <= 1) setShowWizard(true);
+    } catch {}
+  }, [messages.length]);
+
+  const dismissWizard = () => {
+    setShowWizard(false);
+    try {
+      sessionStorage.setItem("p2s_onboarding_skipped", "1");
+    } catch {}
+  };
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -109,6 +125,16 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <div className="flex-1 overflow-y-auto px-4 pt-5 pb-3 space-y-5">
+        {showWizard && !generating && (
+          <OnboardingWizard
+            disabled={generating}
+            onSkip={dismissWizard}
+            onComplete={(generatedPrompt) => {
+              dismissWizard();
+              submit(generatedPrompt);
+            }}
+          />
+        )}
         {messages.map((m, i) => (
           <div key={i} className={`flex gap-2.5 animate-fade-up ${m.role === "user" ? "flex-row-reverse" : ""}`}>
             {m.role === "assistant" && <PromptToSiteLogo className="w-7 h-7 mt-0.5" />}
@@ -157,16 +183,26 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
         <div>
           <div className="flex items-center justify-between gap-2 mb-2">
             <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Thử nhanh theo ngành</p>
-            {onOpenTemplates && (
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={onOpenTemplates}
-                className="text-[11px] font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                onClick={() => setShowWizard((v) => !v)}
+                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
               >
-                <LayoutTemplate className="w-3 h-3" />
-                Kho 10 mẫu
+                <Wand2 className="w-3 h-3" />
+                Tạo 3 bước
               </button>
-            )}
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  onClick={onOpenTemplates}
+                  className="text-[11px] font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                >
+                  <LayoutTemplate className="w-3 h-3" />
+                  Kho 10 mẫu
+                </button>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {SUGGESTIONS.map(({ title, hint, prompt, icon: Icon, tone }) => (
