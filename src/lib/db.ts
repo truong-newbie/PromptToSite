@@ -11,11 +11,19 @@ const g = globalThis as unknown as {
  */
 export function hasDatabaseUrl(): boolean {
   const url = process.env.DATABASE_URL?.trim();
-  return Boolean(url && /^postgres(ql)?:\/\//i.test(url));
+  if (!url || !/^postgres(ql)?:\/\//i.test(url)) return false;
+  // Bỏ qua chuỗi mẫu mặc định chưa điền thật trong .env.example
+  if (/^postgresql:\/\/user:password@localhost:5432\/prompttosite/i.test(url)) return false;
+  return true;
 }
 
 export function getPrisma(): PrismaClient | null {
-  if (!hasDatabaseUrl()) return null;
+  if (!hasDatabaseUrl()) {
+    if (process.env.NODE_ENV === "production" && process.env.DEMO_MODE !== "true") {
+      throw new Error("DATABASE_URL bắt buộc trong môi trường production.");
+    }
+    return null;
+  }
   if (!g.__prisma) {
     g.__prisma = new PrismaClient({
       log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],

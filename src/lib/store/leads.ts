@@ -28,6 +28,8 @@ export async function getLeads(opts?: { projectId?: string; userId?: string }): 
       status: (r.status as LeadStatus) || "new",
       consentAt: r.consentAt?.toISOString(),
       submittedAt: r.submittedAt,
+      createdAt: r.createdAt.toISOString(),
+      monthlySeq: r.monthlySeq,
     }));
   }
 
@@ -54,6 +56,24 @@ export function addLead(
     const submittedAt = new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
     const prisma = getPrisma();
     if (prisma) {
+      const now = new Date();
+      const startUtc = new Date(now);
+      startUtc.setUTCHours(0, 0, 0, 0);
+      startUtc.setUTCDate(1);
+      const monthStart = new Date(startUtc.getTime() - 7 * 3600000);
+      let monthlySeq = 1;
+      let ownerUserId: string | undefined;
+      if (input.projectId) {
+        const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { userId: true } });
+        ownerUserId = project?.userId || undefined;
+      }
+      const existingCount = await prisma.lead.count({
+        where: {
+          ...(ownerUserId ? { project: { userId: ownerUserId } } : {}),
+          createdAt: { gte: monthStart },
+        },
+      });
+      monthlySeq = existingCount + 1;
       const created = await prisma.lead.create({
         data: {
           projectId: input.projectId || null,
@@ -67,6 +87,7 @@ export function addLead(
           ipAddress: input.ipAddress || null,
           userAgent: input.userAgent || null,
           submittedAt,
+          monthlySeq,
           data: { fullName: input.fullName, phone: input.phone, note: input.note },
         },
       });
@@ -81,6 +102,8 @@ export function addLead(
         status: (created.status as LeadStatus) || "new",
         consentAt: created.consentAt?.toISOString(),
         submittedAt: created.submittedAt,
+        createdAt: created.createdAt.toISOString(),
+        monthlySeq: created.monthlySeq,
       };
     }
 
@@ -96,6 +119,12 @@ export function addLead(
       status: input.status || "new",
       consentAt: input.consentAt || new Date().toISOString(),
       submittedAt,
+      createdAt: new Date().toISOString(),
+      monthlySeq: leads.filter((l) => {
+        const created = l.createdAt ? new Date(l.createdAt) : new Date(0);
+        const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7);
+        return created.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7) === month;
+      }).length + 1,
     };
     leads.unshift(lead);
     mem.leads = leads;

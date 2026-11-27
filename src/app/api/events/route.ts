@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { getPublished, recordAnalyticsEvent } from "@/lib/store";
+import { checkRateLimit } from "@/lib/ratelimit";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -24,6 +25,10 @@ export async function POST(req: Request) {
     }
 
     const published = await getPublished(siteSlug);
+    if (!published) return NextResponse.json({ error: "Trang đã xuất bản không tồn tại." }, { status: 404, headers: CORS });
+    const ipKey = req.headers.get("x-vercel-forwarded-for") || req.headers.get("x-forwarded-for")?.split(",")[0] || "local";
+    const rl = await checkRateLimit(`events:${siteSlug}:${ipKey}`, 120, 60);
+    if (rl.limited) return NextResponse.json({ error: "Quá nhiều sự kiện." }, { status: 429, headers: CORS });
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
     const today = new Date().toISOString().slice(0, 10);
     // Băm SHA-256 của IP + ngày, không dùng cookie, tôn trọng quyền riêng tư (C2)
@@ -31,7 +36,7 @@ export async function POST(req: Request) {
 
     await recordAnalyticsEvent({
       siteSlug,
-      projectId: published?.projectId || body.projectId,
+      projectId: published.projectId,
       type,
       visitorHash,
       label,

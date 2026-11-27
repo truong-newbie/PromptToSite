@@ -16,7 +16,8 @@ import { detectIndustry, extractSemanticConfig } from "@/lib/industry";
 import { IndustryType } from "@/lib/types";
 import { getCurrentUser } from "@/lib/auth";
 import { assertCanUseAi } from "@/lib/quota";
-import { incrementAiUsage } from "@/lib/store";
+import { reserveAiUsage, refundAiUsage } from "@/lib/store";
+import { checkRateLimit } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -60,21 +61,52 @@ Trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown backti
 
 const TIMEOUT_MS = 25_000;
 
+type AiCredentials = {
+  provider: "gemini" | "openai";
+  apiKey: string;
+  aiMode: "byok" | "system";
+  isSystemKey: boolean;
+} | null;
+
+function resolveAiCredentials(requestedProvider: string, userApiKey: string): AiCredentials {
+  if (userApiKey && (requestedProvider === "gemini" || requestedProvider === "openai")) {
+    return { provider: requestedProvider, apiKey: userApiKey, aiMode: "byok", isSystemKey: false };
+  }
+  if (requestedProvider === "mock") return null;
+  if (requestedProvider === "auto" || requestedProvider === "gemini") {
+    const key = process.env.GEMINI_API_KEY?.trim();
+    if (key) return { provider: "gemini", apiKey: key, aiMode: "system", isSystemKey: true };
+  }
+  if (requestedProvider === "auto" || requestedProvider === "openai") {
+    const key = process.env.OPENAI_API_KEY?.trim();
+    if (key) return { provider: "openai", apiKey: key, aiMode: "system", isSystemKey: true };
+  }
+  return null;
+}
+
+function llmHttpSucceeded(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "httpStatus200" in error);
+}
+
 async function callGemini(systemPrompt: string, userPrompt: string, apiKey: string): Promise<unknown> {
   const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+      generationConfig: { responseMimeType: "application/json", temperature: 0.7, maxOutputTokens: 2048 },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Gemini trả về lỗi ${res.status}`);
   const data = await res.json();
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error("Gemini không trả về nội dung");
-  return JSON.parse(text);
+  if (!text) throw Object.assign(new Error("Gemini không trả về nội dung"), { httpStatus200: true });
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error("Gemini trả JSON không hợp lệ"), { httpStatus200: true });
+  }
 }
 
 async function callOpenAI(systemPrompt: string, userPrompt: string, apiKey: string): Promise<unknown> {
@@ -89,14 +121,19 @@ async function callOpenAI(systemPrompt: string, userPrompt: string, apiKey: stri
         { role: "user", content: userPrompt },
       ],
       temperature: 0.7,
+      max_tokens: 2048,
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`OpenAI trả về lỗi ${res.status}`);
   const data = await res.json();
   const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error("OpenAI không trả về nội dung");
-  return JSON.parse(content);
+  if (!content) throw Object.assign(new Error("OpenAI không trả về nội dung"), { httpStatus200: true });
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw Object.assign(new Error("OpenAI trả JSON không hợp lệ"), { httpStatus200: true });
+  }
 }
 
 function smartPatchBlockOffline(
@@ -144,14 +181,23 @@ export async function POST(req: Request) {
     }
 
     const user = await getCurrentUser();
-    const isByok = Boolean(apiKey);
-    if (user) {
-      const check = await assertCanUseAi(user.id, isByok);
-      if (!check.allowed) {
-        return NextResponse.json(
-          { error: check.error, upgradeRequired: true, limitType: check.limitType },
-          { status: check.status }
-        );
+    if (!user) return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+    const rl = await checkRateLimit(`generate:${user.id}`, 10, 60);
+    if (rl.limited) return NextResponse.json({ error: "Bạn đang gọi AI quá nhanh. Vui lòng thử lại sau.", upgradeRequired: false }, { status: 429 });
+
+    const credentials = resolveAiCredentials(provider, apiKey);
+    if (credentials?.isSystemKey) {
+      const reserved = await reserveAiUsage(user.id);
+      if (!reserved) {
+        const specific = provider === "gemini" || provider === "openai";
+        return NextResponse.json({
+          success: true,
+          aiMode: "smart-engine",
+          creditCharged: false,
+          upgradeRequired: true,
+          fallbackReason: "Bạn đã hết lượt AI hệ thống. Đã chuyển sang Smart Engine.",
+          provider: "smart-template-engine",
+        }, { status: specific ? 402 : 200 });
       }
     }
 
@@ -167,16 +213,20 @@ export async function POST(req: Request) {
       let nextProps: Record<string, any> | null = null;
       let nextVariant: string | undefined;
       let usedProvider = "smart-template-engine";
+      let aiMode: "byok" | "system" | "smart-engine" = "smart-engine";
+      let creditCharged = false;
       let fallbackReason: string | undefined;
+      const propsJson = JSON.stringify(target.props);
+      const patchProps = propsJson.length > 4096 ? propsJson.slice(0, 4096) : propsJson;
 
-      if ((provider === "gemini" || provider === "openai") && apiKey) {
+      if (credentials) {
         try {
           const catalog = BLOCK_CATALOG[target.type];
           const patchSys = `Bạn là chuyên gia CRO & Copywriter. Hãy cập nhật DUY NHẤT JSON props (và tùy chọn variant trong [${catalog.variants.map((v) => v.id).join(", ")}]) cho khối "${target.type}" dựa trên yêu cầu của người dùng. Trả về JSON dạng { "variant": "...", "props": { ...giữ nguyên các key hiện có... } }.`;
-          const patchUser = `Props hiện tại:\n${JSON.stringify(target.props, null, 2)}\n\nYêu cầu sửa khối này: "${prompt}"`;
-          const raw = (provider === "gemini"
-            ? await callGemini(patchSys, patchUser, apiKey)
-            : await callOpenAI(patchSys, patchUser, apiKey)) as Record<string, any>;
+          const patchUser = `Props hiện tại:\n${patchProps}\n\nYêu cầu sửa khối này: "${prompt}"`;
+          const raw = (credentials.provider === "gemini"
+            ? await callGemini(patchSys, patchUser, credentials.apiKey)
+            : await callOpenAI(patchSys, patchUser, credentials.apiKey)) as Record<string, any>;
           if (raw && typeof raw.props === "object") {
             nextProps = raw.props;
           } else if (raw && typeof raw === "object") {
@@ -185,12 +235,17 @@ export async function POST(req: Request) {
           if (typeof raw?.variant === "string" && catalog.variants.some((v) => v.id === raw.variant)) {
             nextVariant = raw.variant;
           }
-          usedProvider = provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+          usedProvider = credentials.provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+          aiMode = credentials.aiMode;
+          creditCharged = credentials.isSystemKey;
         } catch (err: any) {
-          fallbackReason = `${err?.message || "Gọi AI thất bại"}. Đã cập nhật khối bằng Smart Engine.`;
+          if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
+          aiMode = "smart-engine";
+          creditCharged = llmHttpSucceeded(err) && credentials.isSystemKey;
+          fallbackReason = "AI hệ thống tạm thời không khả dụng. Đã cập nhật khối bằng Smart Engine.";
         }
-      } else if (provider === "gemini" || provider === "openai") {
-        fallbackReason = "Chưa nhập API key nên đã dùng Smart Engine cho khối này.";
+      } else {
+        fallbackReason = "Máy chủ chưa cấu hình AI hệ thống hoặc bạn chọn chế độ miễn phí. Đã dùng Smart Engine.";
       }
 
       if (!nextProps) {
@@ -199,12 +254,13 @@ export async function POST(req: Request) {
 
       const nextDoc = patchSingleBlockProps(baseDoc, target.id, nextProps, nextVariant);
       const config = extractV1FromV2(nextDoc, INDUSTRY_PRESETS[industry]);
-      if (user && !isByok) await incrementAiUsage(user.id);
       return NextResponse.json({
         success: true,
         mode: "patch_block",
         patchedBlockId: target.id,
         provider: usedProvider,
+        aiMode,
+        creditCharged,
         fallbackReason,
         industry,
         config,
@@ -218,23 +274,30 @@ export async function POST(req: Request) {
     let config: TemplateBlockConfig | null = null;
     let industry: IndustryType = "general";
     let usedProvider = "smart-template-engine";
+    let aiMode: "byok" | "system" | "smart-engine" = "smart-engine";
+    let creditCharged = false;
     let fallbackReason: string | undefined;
 
-    if ((provider === "gemini" || provider === "openai") && !apiKey) {
-      fallbackReason = "Chưa nhập API key nên đã dùng Smart Template Engine.";
-    } else if (provider === "gemini" || provider === "openai") {
+    if (credentials) {
       try {
         const raw =
-          provider === "gemini"
-            ? await callGemini(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, apiKey)
-            : await callOpenAI(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, apiKey);
+          credentials.provider === "gemini"
+            ? await callGemini(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, credentials.apiKey)
+            : await callOpenAI(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, credentials.apiKey);
         rawObj = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
         industry = explicitIndustry && explicitIndustry in INDUSTRY_PRESETS ? explicitIndustry : detectIndustry(prompt);
         config = normalizeConfig(rawObj, INDUSTRY_PRESETS[industry]);
-        usedProvider = provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+        usedProvider = credentials.provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+        aiMode = credentials.aiMode;
+        creditCharged = credentials.isSystemKey;
       } catch (err: any) {
-        fallbackReason = `${err?.message || "Gọi AI thất bại"}. Đã chuyển sang Smart Template Engine.`;
+        if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
+        aiMode = "smart-engine";
+        creditCharged = llmHttpSucceeded(err) && credentials.isSystemKey;
+        fallbackReason = "AI hệ thống tạm thời không khả dụng. Đã chuyển sang Smart Engine.";
       }
+    } else {
+      fallbackReason = "Máy chủ chưa cấu hình AI hệ thống hoặc bạn chọn chế độ miễn phí. Đã dùng Smart Engine.";
     }
 
     if (!config) {
@@ -264,11 +327,12 @@ export async function POST(req: Request) {
       }
     }
 
-    if (user && !isByok) await incrementAiUsage(user.id);
     return NextResponse.json({
       success: true,
       mode: "full",
       provider: usedProvider,
+      aiMode,
+      creditCharged,
       fallbackReason,
       industry,
       config,

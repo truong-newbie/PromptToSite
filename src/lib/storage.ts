@@ -25,7 +25,7 @@ export function isR2Configured(): boolean {
   );
 }
 
-async function putObjectR2(key: string, body: Buffer, contentType: string): Promise<UploadObjectResult> {
+async function putObjectR2(key: string, body: Buffer, contentType: string, cacheControl?: string): Promise<UploadObjectResult> {
   const endpoint = process.env.R2_ENDPOINT!.trim().replace(/\/$/, "");
   const bucket = process.env.R2_BUCKET!.trim();
   const accessKey = process.env.R2_ACCESS_KEY_ID!.trim();
@@ -42,8 +42,9 @@ async function putObjectR2(key: string, body: Buffer, contentType: string): Prom
   const service = "s3";
   const payloadHash = sha256Hex(body);
 
-  const canonicalHeaders = `host:${targetUrl.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+  const cacheHeader = cacheControl ? `x-amz-meta-cache-control:${cacheControl}\n` : "";
+  const canonicalHeaders = `host:${targetUrl.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n${cacheHeader}`;
+  const signedHeaders = `host;x-amz-content-sha256;x-amz-date${cacheControl ? ";x-amz-meta-cache-control" : ""}`;
   const canonicalRequest = [
     "PUT",
     targetUrl.pathname,
@@ -68,6 +69,7 @@ async function putObjectR2(key: string, body: Buffer, contentType: string): Prom
     method: "PUT",
     headers: {
       "Content-Type": contentType,
+      ...(cacheControl ? { "x-amz-meta-cache-control": cacheControl } : {}),
       "x-amz-date": amzDate,
       "x-amz-content-sha256": payloadHash,
       Authorization: authHeader,
@@ -95,10 +97,10 @@ export async function uploadAssetObject(
   key: string,
   body: Buffer,
   contentType: string,
-  options?: { allowDataUrlFallback?: boolean }
+  options?: { allowDataUrlFallback?: boolean; cacheControl?: string }
 ): Promise<UploadObjectResult> {
   if (isR2Configured()) {
-    return putObjectR2(key, body, contentType);
+    return putObjectR2(key, body, contentType, options?.cacheControl);
   }
 
   const cleanKey = path.normalize(key).replace(/^(\.\.(\/|\\|$))+/, "").replace(/^[/\\]+/, "");

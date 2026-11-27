@@ -5,6 +5,7 @@ import { decryptSecret } from "@/lib/crypto";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { dispatchLeadWebhook, sendEmailLeadNotification } from "@/lib/notifications";
+import { applyLeadSoftCap, getLeadVisibilityQuota } from "@/lib/quota";
 
 export const dynamic = "force-dynamic";
 
@@ -22,13 +23,18 @@ const PHONE_RE = /^(\+84|0)\d{9,10}$/;
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+    const ip = req.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim()
+      || req.headers.get("x-forwarded-for")?.split(",")[0].trim()
+      || "local";
     const rl = await checkRateLimit(`leads:${ip}`, 10, 60);
     if (rl.limited) {
       return NextResponse.json({ error: "Bạn gửi quá nhanh, vui lòng thử lại sau ít phút." }, { status: 429, headers: CORS });
     }
 
     const body = await req.json();
+    if (body.website || body.honeypot) {
+      return NextResponse.json({ success: true }, { status: 200, headers: CORS });
+    }
     const fullName = String(body.fullName ?? "").trim().slice(0, 80);
     const phone = String(body.phone ?? "").replace(/[\s.\-]/g, "");
     const note = String(body.note ?? "").trim().slice(0, 300);
@@ -43,6 +49,13 @@ export async function POST(req: Request) {
 
     const siteSlug = new URL(req.url).searchParams.get("site") || undefined;
     const published = siteSlug ? await getPublished(siteSlug) : null;
+    if (published) {
+      const siteRl = await checkRateLimit(`leads:site:${published.slug}:${ip}`, 30, 60);
+      if (siteRl.limited) return NextResponse.json({ error: "Bạn gửi quá nhanh, vui lòng thử lại sau." }, { status: 429, headers: CORS });
+    }
+    if (!published && !body.projectId) {
+      return NextResponse.json({ error: "Trang chưa được xuất bản." }, { status: 400, headers: CORS });
+    }
     const currentSite = !published ? await getSite(body.projectId) : null;
     const projectId = published?.projectId || body.projectId || currentSite?.projectId || "proj_default";
 
@@ -77,8 +90,15 @@ export async function POST(req: Request) {
         void incrementLeadUsage(ownerProj.userId);
       }
     }
+    let visibleLead = lead;
+    if (projectId && projectId !== "proj_default") {
+      const ownerProj = await getProjectById(projectId).catch(() => null);
+      if (ownerProj?.userId) {
+        [visibleLead] = await applyLeadSoftCap(ownerProj.userId, [lead]);
+      }
+    }
 
-    const telegramNotification = await sendTelegramNotification(lead, botToken, chatId);
+    const telegramNotification = await sendTelegramNotification(visibleLead, botToken, chatId);
 
     // Gửi thông báo Email & Webhook bất đồng bộ (không chặn phản hồi form của khách) (C3)
     void (async () => {
@@ -88,12 +108,12 @@ export async function POST(req: Request) {
           getProjectIntegration(projectId, "webhook"),
         ]);
         if (emailInt?.isActive && emailInt.config?.recipient) {
-          await sendEmailLeadNotification(lead, String(emailInt.config.recipient));
+          await sendEmailLeadNotification(visibleLead, String(emailInt.config.recipient));
         }
         if (webhookInt?.isActive && webhookInt.config?.url) {
           const encSec = String(webhookInt.config.encryptedSecret || "");
           const sec = encSec ? decryptSecret(encSec) : "";
-          await dispatchLeadWebhook(lead, String(webhookInt.config.url), sec, 3);
+          await dispatchLeadWebhook(visibleLead, String(webhookInt.config.url), sec, 3);
         }
       } catch {
         // Không làm ảnh hưởng luồng chính
@@ -101,7 +121,7 @@ export async function POST(req: Request) {
     })();
 
     return NextResponse.json(
-      { success: true, lead, telegramNotification, totalLeads: (await getLeads({ projectId })).length },
+      { success: true, lead: visibleLead, telegramNotification, totalLeads: (await getLeads({ projectId })).length },
       { headers: CORS }
     );
   } catch (err: any) {
@@ -122,9 +142,17 @@ export async function GET(req: Request) {
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get("projectId") || undefined;
-    const leads = await getLeads({ projectId, userId: user.id });
+    const rawLeads = await getLeads({ projectId, userId: user.id });
+    const leads = await applyLeadSoftCap(user.id, rawLeads);
+    const leadQuota = await getLeadVisibilityQuota(user.id);
 
     if (searchParams.get("export") === "csv") {
+      if (leadQuota.lockedCount > 0) {
+        return NextResponse.json(
+          { error: "Gói hiện tại đã đạt giới hạn Lead. Vui lòng nâng cấp để xuất toàn bộ CRM.", upgradeRequired: true, limitType: "leads" },
+          { status: 402 }
+        );
+      }
       const header = ["STT", "Thời Gian Đăng Ký", "Họ Và Tên", "Số Điện Thoại", "Ghi Chú Nhu Cầu", "Dự Án / Thương Hiệu"]
         .map(csvCell)
         .join(",");
@@ -142,7 +170,17 @@ export async function GET(req: Request) {
       });
     }
 
-    return NextResponse.json({ success: true, leads, total: leads.length });
+    return NextResponse.json({
+      success: true,
+      leads,
+      total: leads.length,
+      leadQuota: {
+        used: leadQuota.leadsThisMonth,
+        limit: leadQuota.maxLeadsPerMonth,
+        lockedCount: leadQuota.lockedCount,
+        planName: leadQuota.planName,
+      },
+    });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Lỗi lấy danh sách Lead" }, { status: 500 });
   }

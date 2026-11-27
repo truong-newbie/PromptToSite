@@ -29,7 +29,13 @@ function isPlatformHost(hostHeader: string): boolean {
 }
 
 function getSecret(): string {
-  return process.env.AUTH_SECRET?.trim() || "prompttosite-dev-auth-secret-key-2026";
+  const secret = process.env.AUTH_SECRET?.trim();
+  if (process.env.NODE_ENV === "production" && process.env.DEMO_MODE !== "true") {
+    if (!secret || secret.length < 32 || secret.includes("prompttosite-dev")) {
+      throw new Error("AUTH_SECRET production không hợp lệ.");
+    }
+  }
+  return secret || "prompttosite-dev-auth-secret-key-2026";
 }
 
 function base64UrlToUint8Array(b64url: string): Uint8Array {
@@ -72,7 +78,6 @@ export async function middleware(req: NextRequest) {
   if (!isPlatformHost(incomingHost) && !pathname.startsWith("/api/") && !pathname.startsWith("/_next") && !pathname.startsWith("/s/")) {
     const serveUrl = req.nextUrl.clone();
     serveUrl.pathname = "/api/domains/serve";
-    serveUrl.searchParams.set("host", incomingHost);
     return NextResponse.rewrite(serveUrl);
   }
 

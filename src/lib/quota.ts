@@ -1,5 +1,6 @@
 import { PlanTier } from "./types";
-import { PLAN_LIMITS, StoredSubscription, getUserSubscription, listProjects } from "./store";
+import { PLAN_LIMITS, StoredSubscription, getLeads, getUserSubscription, listProjects } from "./store";
+import { LeadSubmission } from "./types";
 
 export type QuotaCheckResult =
   | { allowed: true }
@@ -29,7 +30,9 @@ export async function getUsageSummary(userId: string) {
       maxProjects: planInfo.maxProjects,
       domainsCount,
       maxDomains: planInfo.maxDomains,
-      aiCreditsRemaining: effectiveTier === "free" && sub.planTier !== "free" ? PLAN_LIMITS.free.maxAiPerMonth : sub.aiCreditsRemaining,
+      aiCreditsRemaining: effectiveTier === "free" && sub.planTier !== "free"
+        ? PLAN_LIMITS.free.maxAiPerMonth
+        : Math.min(sub.aiCreditsRemaining, planInfo.maxAiPerMonth),
       aiUsedThisMonth: sub.aiUsedThisMonth,
       maxAiPerMonth: planInfo.maxAiPerMonth,
       leadsThisMonth: sub.leadsThisMonth,
@@ -85,6 +88,47 @@ export async function assertCanAttachDomain(userId: string, projectId: string): 
     };
   }
   return { allowed: true };
+}
+
+export async function getLeadVisibilityQuota(userId: string): Promise<{
+  maxLeadsPerMonth: number;
+  leadsThisMonth: number;
+  isOverLimit: boolean;
+  planName: string;
+  lockedCount: number;
+}> {
+  const [sub, allLeads] = await Promise.all([getUserSubscription(userId), getLeads({ userId })]);
+  const summary = await getUsageSummary(userId);
+  const limit = summary.planInfo.maxLeadsPerMonth;
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7);
+  const thisMonth = allLeads.filter((lead) => {
+    const created = lead.createdAt ? new Date(lead.createdAt) : new Date(0);
+    return created.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7) === month;
+  });
+  const lockedCount = limit > 0 ? thisMonth.filter((lead) => (lead.monthlySeq || 0) > limit).length : 0;
+  return {
+    maxLeadsPerMonth: limit,
+    leadsThisMonth: thisMonth.length,
+    isOverLimit: limit > 0 && thisMonth.length > limit,
+    planName: summary.planInfo.name,
+    lockedCount,
+  };
+}
+
+export async function applyLeadSoftCap(userId: string, leads: LeadSubmission[]): Promise<LeadSubmission[]> {
+  const quota = await getLeadVisibilityQuota(userId);
+  if (quota.maxLeadsPerMonth <= 0) return leads;
+  return leads.map((lead) => {
+    const seq = lead.monthlySeq;
+    const locked = typeof seq === "number" ? seq > quota.maxLeadsPerMonth : false;
+    if (!locked) return lead;
+    return {
+      ...lead,
+      phone: lead.phone.replace(/^(\+84|0)(.*)(.{3})$/, "$1****$3"),
+      note: "Nâng cấp gói để xem đầy đủ thông tin lead.",
+      locked: true,
+    };
+  });
 }
 
 export async function shouldHidePlatformBadge(userId?: string): Promise<boolean> {

@@ -33,6 +33,9 @@ export interface LeadSubmission {
   status?: LeadStatus;
   consentAt?: string;
   submittedAt: string;
+  createdAt?: string;
+  monthlySeq?: number;
+  locked?: boolean;
 }
 
 export interface GenerationRequest {

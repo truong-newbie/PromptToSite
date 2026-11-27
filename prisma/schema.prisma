@@ -48,6 +48,7 @@ model Subscription {
   aiCreditsRemaining Int       @default(20) @map("ai_credits_remaining")
   aiUsedThisMonth    Int       @default(0) @map("ai_used_this_month")
   leadsThisMonth     Int       @default(0) @map("leads_this_month")
+  usagePeriodStart   DateTime  @default(now()) @map("usage_period_start")
   maxActiveDomains   Int       @default(0) @map("max_active_domains")
   currentPeriodEnd   DateTime? @map("current_period_end")
   status             String    @default("active") // 'active', 'past_due', 'canceled'
@@ -137,6 +138,7 @@ model Lead {
   consentAt   DateTime? @map("consent_at")
   submittedAt String    @map("submitted_at")
   createdAt   DateTime  @default(now()) @map("created_at")
+  monthlySeq  Int       @default(0) @map("monthly_seq")
 
   project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

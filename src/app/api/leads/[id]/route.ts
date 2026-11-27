@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { deleteLeadById, updateLeadStatus } from "@/lib/store";
 import { LeadStatus } from "@/lib/types";
+import { applyLeadSoftCap } from "@/lib/quota";
 
 const ALLOWED_STATUS: LeadStatus[] = ["new", "contacted", "closed"];
 
@@ -21,7 +22,8 @@ export async function PATCH(
 
     const updated = await updateLeadStatus(params.id, status, user.id);
     if (!updated) return NextResponse.json({ error: "Không tìm thấy khách hàng" }, { status: 404 });
-    return NextResponse.json({ success: true, lead: updated });
+    const [visible] = await applyLeadSoftCap(user.id, [updated]);
+    return NextResponse.json({ success: true, lead: visible });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Cập nhật thất bại" }, { status: 500 });
   }

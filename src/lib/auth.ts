@@ -19,9 +19,15 @@ export interface SessionUser {
 
 export function getAuthSecret(): string {
   const envSecret = process.env.AUTH_SECRET?.trim();
-  if (envSecret) return envSecret;
+  if (envSecret) {
+    if (process.env.NODE_ENV === "production" && process.env.DEMO_MODE !== "true" &&
+      (envSecret.length < 32 || envSecret.includes("prompttosite-dev"))) {
+      throw new Error("AUTH_SECRET production không hợp lệ.");
+    }
+    return envSecret;
+  }
   if (process.env.NODE_ENV === "production") {
-    console.warn("[PromptToSite Security] Thiếu AUTH_SECRET trong môi trường production!");
+    throw new Error("Thiếu AUTH_SECRET trong môi trường production.");
   }
   return "prompttosite-dev-auth-secret-key-2026";
 }

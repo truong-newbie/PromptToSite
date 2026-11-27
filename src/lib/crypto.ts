@@ -6,6 +6,9 @@ import crypto from "crypto";
  */
 function getMasterKey(): Buffer {
   const raw = process.env.ENCRYPTION_KEY?.trim();
+  if (process.env.NODE_ENV === "production" && !raw) {
+    throw new Error("Thiếu ENCRYPTION_KEY trong môi trường production.");
+  }
   if (raw) {
     try {
       const buf = Buffer.from(raw, "base64");

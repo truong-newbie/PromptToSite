@@ -5,7 +5,7 @@ import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Sh
 import { ApiTokenItem } from "@/lib/types";
 
 export interface StudioSettings {
-  aiProvider: "mock" | "gemini" | "openai";
+  aiProvider: "auto" | "mock" | "gemini" | "openai";
   apiKey: string;
   telegramToken: string;
   telegramChatId: string;
@@ -220,8 +220,8 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
     <div className="flex-1 overflow-y-auto p-4 space-y-4">
       <Section
         icon={<Zap className="w-4 h-4 text-amber-500" />}
-        title="Trí tuệ nhân tạo (BYOK)"
-        desc="Dùng Smart Template Engine miễn phí, hoặc nhập key Gemini / OpenAI của riêng bạn."
+        title="Trí tuệ nhân tạo"
+        desc="AI hệ thống theo gói mặc định, BYOK hoặc Smart Template Engine miễn phí."
       >
         <div>
           <Label>Mô hình</Label>
@@ -230,9 +230,10 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
             onChange={(e) => set("aiProvider", e.target.value as StudioSettings["aiProvider"])}
             className="field"
           >
-            <option value="mock">Smart Template Engine (không cần key)</option>
-            <option value="gemini">Google Gemini 2.0 Flash</option>
-            <option value="openai">OpenAI GPT-4o mini</option>
+            <option value="auto">AI hệ thống (mặc định theo gói)</option>
+            <option value="gemini">Google Gemini 2.0 Flash (BYOK)</option>
+            <option value="openai">OpenAI GPT-4o mini (BYOK)</option>
+            <option value="mock">Smart Template Engine (miễn phí)</option>
           </select>
         </div>
         {settings.aiProvider !== "mock" && (

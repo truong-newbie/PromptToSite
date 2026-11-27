@@ -7,7 +7,7 @@ import {
   normalizeBlockDocument,
   normalizeConfig,
 } from "@/lib/blocks/template-engine";
-import { getSite, logModerationFlag, newSlug, savePublished } from "@/lib/store";
+import { deletePublished, getSite, logModerationFlag, resolvePublishSlug, savePublished } from "@/lib/store";
 import { getCurrentUser } from "@/lib/auth";
 import { shouldHidePlatformBadge } from "@/lib/quota";
 import { moderateLandingPage } from "@/lib/moderation";
@@ -22,6 +22,9 @@ export async function POST(req: Request) {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const body = await req.json();
+    if (!body.projectId || body.projectId === "proj_default") {
+      return NextResponse.json({ error: "Dự án chưa sẵn sàng. Vui lòng đợi Studio khởi tạo dự án." }, { status: 400 });
+    }
     const currentSite = await getSite(body.projectId, user.id);
     if (body.projectId && !currentSite) {
       return NextResponse.json({ error: "Không tìm thấy dự án." }, { status: 404 });
@@ -55,7 +58,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const slug = newSlug();
+    const resolved = resolvePublishSlug(currentSite?.publishedSlug, body.createNewUrl === true);
+    const slug = resolved.slug;
+    const updatedExisting = resolved.updatedExisting;
+    if (body.createNewUrl === true && currentSite?.publishedSlug && currentSite.publishedSlug !== slug) {
+      await deletePublished(currentSite.publishedSlug, body.projectId);
+    }
     const leadEndpoint = `/api/leads?site=${slug}`;
     const privacyUrl = `/s/${slug}/chinh-sach`;
     const hidePlatformBadge = await shouldHidePlatformBadge(user.id);
@@ -80,7 +88,12 @@ export async function POST(req: Request) {
     if (!html) {
       html = generateLandingPageHtml(blockDoc, { leadEndpoint, privacyUrl, hidePlatformBadge });
       if (isR2Configured()) {
-        const uploaded = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8");
+        const uploaded = await uploadAssetObject(
+          `sites/${slug}/index.html`,
+          Buffer.from(html, "utf-8"),
+          "text/html; charset=utf-8",
+          { cacheControl: "no-cache, must-revalidate" }
+        );
         staticUrl = uploaded.url;
       }
     }
@@ -95,7 +108,7 @@ export async function POST(req: Request) {
     });
 
     const origin = new URL(req.url).origin;
-    return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}`, staticUrl });
+    return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}`, staticUrl, updatedExisting });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Xuất bản thất bại" }, { status: 500 });
   }

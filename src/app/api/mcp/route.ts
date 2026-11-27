@@ -9,12 +9,12 @@ import {
   TemplateBlockConfig,
 } from "@/lib/blocks/template-engine";
 import { detectIndustry } from "@/lib/industry";
-import { getLeads, getSite, logModerationFlag, newSlug, savePublished, setSite, verifyApiToken } from "@/lib/store";
+import { deletePublished, getLeads, getSite, logModerationFlag, resolvePublishSlug, savePublished, setSite, verifyApiToken } from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { moderateLandingPage } from "@/lib/moderation";
-import { shouldHidePlatformBadge } from "@/lib/quota";
+import { applyLeadSoftCap, shouldHidePlatformBadge } from "@/lib/quota";
 import { isHarnessEnabled, proxyMcpToHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
 import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
@@ -201,7 +201,11 @@ async function callTool(name: string, args: Json, origin: string, userId: string
         });
         return text(`Từ chối xuất bản: ${mod.reason}`, true);
       }
-      const slug = newSlug();
+      const resolved = resolvePublishSlug(site?.publishedSlug, args.createNewUrl === true);
+      const slug = resolved.slug;
+      if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
+        await deletePublished(site.publishedSlug, site.projectId);
+      }
       const html = generateLandingPageHtml(config, {
         leadEndpoint: `/api/leads?site=${slug}`,
         privacyUrl: `/s/${slug}/chinh-sach`,
@@ -220,7 +224,8 @@ async function callTool(name: string, args: Json, origin: string, userId: string
     case "get_crm_leads": {
       const limit = Math.min(100, Math.max(1, Number(args.limit) || 10));
       const leads = await getLeads({ projectId, userId });
-      return text({ status: "success", total: leads.length, leads: leads.slice(0, limit) });
+      const visibleLeads = await applyLeadSoftCap(userId, leads);
+      return text({ status: "success", total: visibleLeads.length, leads: visibleLeads.slice(0, limit) });
     }
 
     case "list_blocks": {
@@ -292,7 +297,11 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       if (!mod.allowed) {
         return text(`Từ chối xuất bản: ${mod.reason}`, true);
       }
-      const slug = newSlug();
+      const resolved = resolvePublishSlug(site?.publishedSlug, args.createNewUrl === true);
+      const slug = resolved.slug;
+      if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
+        await deletePublished(site.publishedSlug, site.projectId);
+      }
       const hidePlatformBadge = await shouldHidePlatformBadge(userId);
       const html = generateLandingPageHtml(doc, {
         leadEndpoint: `/api/leads?site=${slug}`,
@@ -301,7 +310,7 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       });
       let staticUrl: string | undefined;
       if (isR2Configured()) {
-        const up = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8");
+        const up = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8", { cacheControl: "no-cache, must-revalidate" });
         staticUrl = up.url;
       }
       await savePublished({

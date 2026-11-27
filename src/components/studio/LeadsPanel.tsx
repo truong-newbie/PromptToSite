@@ -12,12 +12,13 @@ const STATUS_LABELS: Record<LeadStatus, { label: string; badgeClass: string }> =
 
 interface Props {
   leads: LeadSubmission[];
+  leadQuota?: { used: number; limit: number; lockedCount: number; planName: string };
   currentProjectId?: string;
   projects?: { id: string; name: string }[];
   onLeadsChange?: (next: LeadSubmission[]) => void;
 }
 
-export function LeadsPanel({ leads, currentProjectId, projects = [], onLeadsChange }: Props) {
+export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], onLeadsChange }: Props) {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState<string>(currentProjectId || "all");
 
@@ -55,10 +56,26 @@ export function LeadsPanel({ leads, currentProjectId, projects = [], onLeadsChan
     }
   };
 
-  const csvHref =
-    projectFilter && projectFilter !== "all"
-      ? `/api/leads?export=csv&projectId=${encodeURIComponent(projectFilter)}`
-      : "/api/leads?export=csv";
+  const handleDownloadCsv = async () => {
+    const qs = projectFilter && projectFilter !== "all"
+      ? `&projectId=${encodeURIComponent(projectFilter)}`
+      : "";
+    const res = await fetch(`/api/leads?export=csv${qs}`);
+    if (res.status === 402) {
+      const data = await res.json();
+      alert(data.error || "Vui lòng nâng cấp gói để xuất CRM.");
+      window.location.href = "/pricing";
+      return;
+    }
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `PromptToSite_Leads_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -68,6 +85,11 @@ export function LeadsPanel({ leads, currentProjectId, projects = [], onLeadsChan
             <h3 className="font-bold text-slate-900 text-sm">Khách hàng tiềm năng</h3>
             <p className="text-[11px] text-slate-400">Quản lý trạng thái tư vấn & bảo vệ dữ liệu cá nhân</p>
           </div>
+          {leadQuota && leadQuota.lockedCount > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+              Đã khóa {leadQuota.lockedCount} lead vượt hạn mức {leadQuota.limit}/tháng gói {leadQuota.planName}. <a className="font-bold underline" href="/pricing">Nâng cấp để mở khóa</a>
+            </div>
+          )}
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-2.5 py-1 rounded-full">
             {filtered.length} khách
           </span>
@@ -99,10 +121,10 @@ export function LeadsPanel({ leads, currentProjectId, projects = [], onLeadsChan
               className="field pl-9 py-2 text-xs"
             />
           </div>
-          <a href={csvHref} download className="btn-primary px-3 text-xs">
+          <button type="button" onClick={handleDownloadCsv} className="btn-primary px-3 text-xs">
             <Download className="w-3.5 h-3.5" />
             Excel
-          </a>
+          </button>
         </div>
       </div>
 
@@ -163,16 +185,23 @@ export function LeadsPanel({ leads, currentProjectId, projects = [], onLeadsChan
                   </button>
                 </div>
 
-                <a
-                  href={`tel:${l.phone}`}
-                  className="flex items-center justify-between rounded-lg bg-blue-50 text-blue-700 px-3 py-2 text-xs font-bold hover:bg-blue-100 transition"
-                >
-                  <span className="font-mono">{l.phone}</span>
-                  <span className="flex items-center gap-1">
-                    <Phone className="w-3 h-3" />
-                    Gọi ngay
-                  </span>
-                </a>
+                {l.locked ? (
+                  <a href="/pricing" className="flex items-center justify-between rounded-lg bg-amber-50 text-amber-800 px-3 py-2 text-xs font-bold">
+                    <span className="font-mono">{l.phone}</span>
+                    <span>Nâng cấp để mở khóa</span>
+                  </a>
+                ) : (
+                  <a
+                    href={`tel:${l.phone}`}
+                    className="flex items-center justify-between rounded-lg bg-blue-50 text-blue-700 px-3 py-2 text-xs font-bold hover:bg-blue-100 transition"
+                  >
+                    <span className="font-mono">{l.phone}</span>
+                    <span className="flex items-center gap-1">
+                      <Phone className="w-3 h-3" />
+                      Gọi ngay
+                    </span>
+                  </a>
+                )}
               </div>
             );
           })

@@ -1,19 +1,11 @@
 import { NextRequest } from "next/server";
 import { getPublishedByCustomDomain } from "@/lib/store";
+import { injectAnalyticsSnippet, PUBLISHED_CSP_HEADER } from "@/lib/analytics-snippet";
 
 export const dynamic = "force-dynamic";
 
-const CSP_HEADER = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://images.unsplash.com https:",
-  "connect-src 'self'",
-].join("; ");
-
 export async function GET(req: NextRequest) {
-  const hostParam = new URL(req.url).searchParams.get("host") || req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const hostParam = req.headers.get("x-vercel-forwarded-host") || req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
   const domain = hostParam.trim().toLowerCase().replace(/:\d+$/, "");
   if (!domain) {
     return new Response("Không xác định được tên miền.", { status: 404 });
@@ -27,11 +19,11 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  return new Response(site.html, {
+  return new Response(injectAnalyticsSnippet(site.html, site.slug), {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": CSP_HEADER,
+      "Content-Security-Policy": PUBLISHED_CSP_HEADER,
       "Cache-Control": "no-store",
     },
   });

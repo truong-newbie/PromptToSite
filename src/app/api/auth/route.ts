@@ -38,6 +38,7 @@ export async function GET() {
     user,
     subscription,
     planInfo,
+    systemAiEnabled: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),
     demoMode,
     googleEnabled,
   });

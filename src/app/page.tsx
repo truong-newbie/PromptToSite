@@ -113,8 +113,9 @@ export default function StudioPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
 
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
+  const [leadQuota, setLeadQuota] = useState<{ used: number; limit: number; lockedCount: number; planName: string } | null>(null);
   const [leadAlert, setLeadAlert] = useState<{ lead: LeadSubmission; telegram: boolean } | null>(null);
-  const [settings, setSettings] = useState<StudioSettings>({ aiProvider: "mock", apiKey: "", telegramToken: "", telegramChatId: "" });
+  const [settings, setSettings] = useState<StudioSettings>({ aiProvider: "auto", apiKey: "", telegramToken: "", telegramChatId: "" });
   const [publish, setPublish] = useState<PublishState | null>(null);
   const [currentUser, setCurrentUser] = useState<{ fullName: string; email: string } | null>(null);
   const [planInfo, setPlanInfo] = useState<{ planTier: string; name: string } | null>(null);
@@ -223,7 +224,10 @@ export default function StudioPage() {
 
     fetch("/api/leads")
       .then((r) => r.json())
-      .then((d) => d.success && Array.isArray(d.leads) && setLeads(d.leads))
+      .then((d) => {
+        if (d.success && Array.isArray(d.leads)) setLeads(d.leads);
+        if (d.leadQuota) setLeadQuota({ used: d.leadQuota.used, limit: d.leadQuota.limit, lockedCount: d.leadQuota.lockedCount, planName: d.leadQuota.planName });
+      })
       .catch(() => {});
 
     const siteUrl = urlProj ? `/api/site?projectId=${encodeURIComponent(urlProj)}` : "/api/site";
@@ -287,7 +291,10 @@ export default function StudioPage() {
         if (leadRes.success && Array.isArray(leadRes.leads)) {
           const known = new Set(leadsRef.current.map((l) => l.id));
           const fresh: LeadSubmission[] = leadRes.leads.filter((l: LeadSubmission) => !known.has(l.id) && !ownLeadIds.current.has(l.id));
-          if (leadRes.leads.length !== leadsRef.current.length || fresh.length) setLeads(leadRes.leads);
+          const signature = leadRes.leads.map((l: LeadSubmission) => `${l.id}:${l.locked ? "1" : "0"}:${l.phone}`).join("|");
+          const oldSignature = leadsRef.current.map((l) => `${l.id}:${l.locked ? "1" : "0"}:${l.phone}`).join("|");
+          if (signature !== oldSignature || fresh.length) setLeads(leadRes.leads);
+          if (leadRes.leadQuota) setLeadQuota({ used: leadRes.leadQuota.used, limit: leadRes.leadQuota.limit, lockedCount: leadRes.leadQuota.lockedCount, planName: leadRes.leadQuota.planName });
           if (fresh.length) {
             setLeadAlert({ lead: fresh[0], telegram: false });
             confetti({ particleCount: 70, spread: 70, origin: { y: 0.3, x: 0.8 } });
@@ -321,13 +328,15 @@ export default function StudioPage() {
               note: p.note,
               brandName: p.brandName || c.brandName,
               consentAt: p.consentAt,
+              projectId,
             }),
           });
           const data = await res.json();
           if (!res.ok || !data.success) throw new Error(data.error || "Không lưu được khách hàng");
-
           ownLeadIds.current.add(data.lead.id);
-          setLeads((prev) => [data.lead, ...prev.filter((l) => l.id !== data.lead.id)]);
+          const fresh = await fetch("/api/leads", { cache: "no-store" }).then((r) => r.json());
+          if (fresh.success && Array.isArray(fresh.leads)) setLeads(fresh.leads);
+          if (fresh.leadQuota) setLeadQuota({ used: fresh.leadQuota.used, limit: fresh.leadQuota.limit, lockedCount: fresh.leadQuota.lockedCount, planName: fresh.leadQuota.planName });
           setLeadAlert({ lead: data.lead, telegram: data.telegramNotification?.success === true });
           confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
           clearTimeout(alertTimer.current);
@@ -678,6 +687,7 @@ export default function StudioPage() {
           {tab === "crm" && (
             <LeadsPanel
               leads={leads}
+              leadQuota={leadQuota || undefined}
               currentProjectId={projectId}
               projects={projects.map((p) => ({ id: p.id, name: p.name }))}
               onLeadsChange={setLeads}

@@ -33,6 +33,7 @@ export interface SiteState {
   domainStatus?: "pending" | "verified" | "active";
   publishedSlug?: string;
   updatedAt: string;
+  usagePeriodStart?: string;
 }
 
 export interface PublishedSite {
@@ -124,6 +125,7 @@ export interface StoredSubscription {
   currentPeriodEnd?: string;
   status: "active" | "past_due" | "canceled";
   updatedAt: string;
+  usagePeriodStart?: string;
 }
 
 export interface StoredBillingOrder {

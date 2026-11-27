@@ -15,7 +15,7 @@ import {
 export async function getUserSubscription(userId: string): Promise<StoredSubscription> {
   const prisma = getPrisma();
   if (prisma) {
-    const sub = await prisma.subscription.upsert({
+    let sub = await prisma.subscription.upsert({
       where: { userId },
       update: {},
       create: {
@@ -26,6 +26,23 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
         status: "active",
       },
     });
+    const period = sub.usagePeriodStart ?? sub.updatedAt;
+    const now = new Date();
+    const vietnamNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    const vietnamPeriod = new Date(period.getTime() + 7 * 60 * 60 * 1000);
+    if (vietnamNow.getUTCMonth() !== vietnamPeriod.getUTCMonth() || vietnamNow.getUTCFullYear() !== vietnamPeriod.getUTCFullYear()) {
+      const tier = (sub.planTier as PlanTier) || "free";
+      const effective = sub.status === "active" ? tier : "free";
+      sub = await prisma.subscription.update({
+        where: { userId },
+        data: {
+          usagePeriodStart: now,
+          leadsThisMonth: 0,
+          aiUsedThisMonth: 0,
+          aiCreditsRemaining: PLAN_LIMITS[effective]?.maxAiPerMonth ?? PLAN_LIMITS.free.maxAiPerMonth,
+        },
+      });
+    }
     return {
       id: sub.id,
       userId: sub.userId,
@@ -37,6 +54,7 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
       currentPeriodEnd: sub.currentPeriodEnd?.toISOString(),
       status: (sub.status as StoredSubscription["status"]) || "active",
       updatedAt: sub.updatedAt.toISOString(),
+      usagePeriodStart: sub.usagePeriodStart.toISOString(),
     };
   }
   return serialize(async () => {
@@ -53,11 +71,25 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
         maxActiveDomains: PLAN_LIMITS.free.maxDomains,
         status: "active",
         updatedAt: new Date().toISOString(),
+        usagePeriodStart: new Date().toISOString(),
       };
       subs.push(sub);
       await writeJson(SUBSCRIPTIONS_FILE, subs);
+    } else {
+      const periodText = sub.usagePeriodStart || sub.updatedAt;
+      const now = new Date();
+      const currentMonth = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 7);
+      const periodMonth = new Date(new Date(periodText).getTime() + 7 * 3600000).toISOString().slice(0, 7);
+      if (periodMonth !== currentMonth) {
+        sub.usagePeriodStart = now.toISOString();
+        sub.leadsThisMonth = 0;
+        sub.aiUsedThisMonth = 0;
+        sub.aiCreditsRemaining = PLAN_LIMITS[sub.status === "active" ? sub.planTier : "free"].maxAiPerMonth;
+        sub.updatedAt = now.toISOString();
+        await writeJson(SUBSCRIPTIONS_FILE, subs);
+      }
     }
-    return sub;
+    return sub!;
   });
 }
 
@@ -123,7 +155,7 @@ export async function updateUserPlan(userId: string, planTier: PlanTier): Promis
       sub.updatedAt = new Date().toISOString();
     }
     await writeJson(SUBSCRIPTIONS_FILE, subs);
-    return sub;
+    return sub!;
   });
 }
 
@@ -143,6 +175,50 @@ export async function incrementAiUsage(userId: string): Promise<void> {
     if (sub) {
       sub.aiUsedThisMonth += 1;
       sub.aiCreditsRemaining = Math.max(0, sub.aiCreditsRemaining - 1);
+      sub.updatedAt = new Date().toISOString();
+      await writeJson(SUBSCRIPTIONS_FILE, subs);
+    }
+  });
+}
+
+export async function reserveAiUsage(userId: string): Promise<boolean> {
+  if (!userId) return false;
+  const prisma = getPrisma();
+  if (prisma) {
+    const result = await prisma.subscription.updateMany({
+      where: { userId, aiCreditsRemaining: { gt: 0 } },
+      data: { aiUsedThisMonth: { increment: 1 }, aiCreditsRemaining: { decrement: 1 } },
+    });
+    return result.count === 1;
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    const sub = subs.find((s) => s.userId === userId);
+    if (!sub || sub.aiCreditsRemaining <= 0) return false;
+    sub.aiUsedThisMonth += 1;
+    sub.aiCreditsRemaining = Math.max(0, sub.aiCreditsRemaining - 1);
+    sub.updatedAt = new Date().toISOString();
+    await writeJson(SUBSCRIPTIONS_FILE, subs);
+    return true;
+  });
+}
+
+export async function refundAiUsage(userId: string): Promise<void> {
+  if (!userId) return;
+  const prisma = getPrisma();
+  if (prisma) {
+    await prisma.subscription.updateMany({
+      where: { userId },
+      data: { aiUsedThisMonth: { decrement: 1 }, aiCreditsRemaining: { increment: 1 } },
+    });
+    return;
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    const sub = subs.find((s) => s.userId === userId);
+    if (sub) {
+      sub.aiUsedThisMonth = Math.max(0, sub.aiUsedThisMonth - 1);
+      sub.aiCreditsRemaining += 1;
       sub.updatedAt = new Date().toISOString();
       await writeJson(SUBSCRIPTIONS_FILE, subs);
     }
