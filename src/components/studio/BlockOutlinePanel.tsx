@@ -25,6 +25,7 @@ interface Props {
   onChangeVariant: (blockId: string, variant: string) => void;
   onAddListItem: (blockId: string) => void;
   onRemoveListItem: (blockId: string, idx: number) => void;
+  onUpdateField?: (blockId: string, field: string, value: string) => void;
   onAiPatchBlock: (blockId: string, prompt: string) => Promise<void>;
 }
 
@@ -41,10 +42,12 @@ export function BlockOutlinePanel({
   onChangeVariant,
   onAddListItem,
   onRemoveListItem,
+  onUpdateField,
   onAiPatchBlock,
 }: Props) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [patchPrompts, setPatchPrompts] = useState<Record<string, string>>({});
+  const [videoInputs, setVideoInputs] = useState<Record<string, string>>({});
 
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50/50">
@@ -156,6 +159,33 @@ export function BlockOutlinePanel({
             {/* Mở rộng quản lý item & sửa bằng AI khi chọn khối */}
             {isSelected && (
               <div className="pt-2 border-t border-slate-100 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                {block.type === "video" && onUpdateField && (
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
+                      Link YouTube hoặc Vimeo
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        value={videoInputs[block.id] ?? String(block.props.videoUrl || "")}
+                        onChange={(e) => setVideoInputs((prev) => ({ ...prev, [block.id]: e.target.value }))}
+                        placeholder="https://www.youtube.com/watch?v=..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] focus:outline-none focus:border-blue-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = (videoInputs[block.id] ?? String(block.props.videoUrl || "")).trim();
+                          if (url) onUpdateField(block.id, "videoUrl", url);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[11px] font-bold transition"
+                      >
+                        Gắn video
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {hasItems && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">

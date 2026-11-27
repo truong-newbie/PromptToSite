@@ -31,6 +31,7 @@ import {
   BarChart3,
   Layers,
   LayoutTemplate,
+  Gauge,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { ChatMessage, ChatPanel, GENERATION_STEPS } from "@/components/studio/ChatPanel";
@@ -41,7 +42,9 @@ import { PublishModal, PublishState } from "@/components/studio/PublishModal";
 import { HistoryDrawer, VersionRecord } from "@/components/studio/HistoryDrawer";
 import { ImageModal } from "@/components/studio/ImageModal";
 import { TemplateGalleryModal } from "@/components/studio/TemplateGalleryModal";
+import { CroAuditModal } from "@/components/studio/CroAuditModal";
 import { AnalyticsPanel } from "@/components/studio/AnalyticsPanel";
+import { runCroAudit } from "@/lib/cro-audit";
 import {
   BlockDocumentV2,
   COLOR_THEMES,
@@ -107,6 +110,8 @@ export default function StudioPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [croAuditOpen, setCroAuditOpen] = useState(false);
+  const croResult = useMemo(() => runCroAudit(blockDoc, siteMeta.publishedSlug), [blockDoc, siteMeta.publishedSlug]);
   const [imageTarget, setImageTarget] = useState<{ blockId: string; field: string }>({ blockId: "blk_hero", field: "heroImage" });
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>("blk_hero");
   const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
@@ -802,6 +807,10 @@ export default function StudioPage() {
               onChangeVariant={(bid, variant) => updateDocWithHistory((prev) => setBlockVariant(prev, bid, variant), true)}
               onAddListItem={(bid) => updateDocWithHistory((prev) => addBlockListItem(prev, bid), true)}
               onRemoveListItem={(bid, idx) => updateDocWithHistory((prev) => removeBlockListItem(prev, bid, idx), true)}
+              onUpdateField={(bid, field, val) => {
+                updateDocWithHistory((prev) => applyBlockFieldEdit(prev, bid, field, val), true);
+                showToast("Đã cập nhật nội dung khối");
+              }}
               onAiPatchBlock={handleAiPatchBlock}
             />
           )}
@@ -907,6 +916,19 @@ export default function StudioPage() {
                 >
                   <LayoutTemplate className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Mẫu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCroAuditOpen(true)}
+                  className={`btn-ghost px-2 py-1 text-xs font-bold ${
+                    croResult.score >= 80
+                      ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100"
+                      : "text-amber-700 bg-amber-50 hover:bg-amber-100"
+                  }`}
+                  title="Chấm điểm chuyển đổi CRO (0–100)"
+                >
+                  <Gauge className="w-3.5 h-3.5" />
+                  <span>CRO {croResult.score}</span>
                 </button>
               </div>
 
@@ -1054,6 +1076,12 @@ export default function StudioPage() {
           loadPage(built.doc, built.preset.industry);
           showToast(`Đã áp dụng mẫu ${built.preset.name}`);
         }}
+      />
+      <CroAuditModal
+        open={croAuditOpen}
+        result={croResult}
+        onClose={() => setCroAuditOpen(false)}
+        onJumpTab={(nextTab) => setTab(nextTab)}
       />
       <HistoryDrawer
         projectId={projectId}

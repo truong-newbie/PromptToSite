@@ -6,6 +6,7 @@ export type BlockType =
   | "socialProof"
   | "features"
   | "gallery"
+  | "video"
   | "pricing"
   | "testimonials"
   | "faq"
@@ -124,6 +125,14 @@ export const BLOCK_CATALOG: Record<
       { id: "before-after", label: "Thanh kéo Trước – Sau" },
     ],
   },
+  video: {
+    label: "Video giới thiệu",
+    description: "Nhúng video YouTube hoặc Vimeo giới thiệu sản phẩm",
+    variants: [
+      { id: "centered-cinema", label: "Khung rộng căn giữa" },
+      { id: "split-story", label: "Chia 2 cột kèm mô tả" },
+    ],
+  },
   pricing: {
     label: "Bảng giá dịch vụ",
     description: "Các gói sản phẩm/dịch vụ kèm giá ưu đãi",
@@ -172,6 +181,7 @@ export const BLOCK_TYPES_ORDER: BlockType[] = [
   "socialProof",
   "features",
   "gallery",
+  "video",
   "pricing",
   "testimonials",
   "faq",

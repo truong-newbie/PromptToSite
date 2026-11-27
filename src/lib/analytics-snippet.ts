@@ -19,9 +19,15 @@ export function buildPublishedCspForHtml(html: string): string {
   const hasMeta = html.includes("https://connect.facebook.net/en_US/fbevents.js");
   const hasTiktok = html.includes("https://analytics.tiktok.com/i18n/pixel/events.js");
   const hasGa4 = html.includes("https://www.googletagmanager.com/gtag/js?id=");
+  const hasYoutube = html.includes("https://www.youtube-nocookie.com/embed/");
+  const hasVimeo = html.includes("https://player.vimeo.com/video/");
 
   const scriptExtra: string[] = [];
   const connectExtra: string[] = [];
+  const frameExtra: string[] = [];
+
+  if (hasYoutube) frameExtra.push("https://www.youtube-nocookie.com");
+  if (hasVimeo) frameExtra.push("https://player.vimeo.com");
 
   if (hasMeta) {
     scriptExtra.push("https://connect.facebook.net");
@@ -43,6 +49,7 @@ export function buildPublishedCspForHtml(html: string): string {
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: https://images.unsplash.com https:",
     `connect-src 'self'${connectExtra.length ? " " + connectExtra.join(" ") : ""}`,
+    ...(frameExtra.length ? [`frame-src 'self' ${frameExtra.join(" ")}`] : []),
   ].join("; ");
 }
 
@@ -112,7 +119,7 @@ export function injectAnalyticsSnippet(html: string, slug: string): string {
       }).catch(function(){});
     } catch (e) {}
   }
-  send('pageview', document.title);
+  send('pageview', window.__p2sAbVariant ? 'ab:' + window.__p2sAbVariant : document.title);
   document.querySelectorAll('a[href="#orderSection"], a[href^="tel:"], button[type="submit"]').forEach(function(el){
     el.addEventListener('click', function(){
       send('cta_click', (el.textContent || '').trim().slice(0, 40));

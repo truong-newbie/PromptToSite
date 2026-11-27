@@ -170,6 +170,19 @@ export function migrateConfigV1ToV2(
         },
       },
       {
+        id: "blk_video",
+        type: "video",
+        variant: "centered-cinema",
+        visible: false,
+        props: {
+          eyebrow: "Video Trải Nghiệm",
+          heading: `Khám Phá Thực Tế Tại ${v1.brandName}`,
+          subheading: "Xem video 60 giây giới thiệu quy trình và cảm nhận thực tế từ khách hàng.",
+          videoUrl: "",
+          embedUrl: "",
+        },
+      },
+      {
         id: "blk_pricing",
         type: "pricing",
         variant: "three-tier-cards",

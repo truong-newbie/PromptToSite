@@ -1,4 +1,5 @@
 import { BlockDocumentV2, BlockItem, BlockType, resolveFontOption } from "./types";
+import { parseSafeVideoEmbedUrl } from "../../marketing";
 
 function cloneDoc(doc: BlockDocumentV2): BlockDocumentV2 {
   return JSON.parse(JSON.stringify(doc)) as BlockDocumentV2;
@@ -47,6 +48,14 @@ export function applyBlockFieldEdit(
     const safe = safeImageUrl(v, "");
     if (!safe) return doc;
     if (!setNestedValue(block.props, fieldPath, safe)) return doc;
+    return next;
+  }
+
+  if (block.type === "video" && fieldPath === "videoUrl") {
+    const embedUrl = parseSafeVideoEmbedUrl(v);
+    if (!embedUrl) return doc;
+    block.props.videoUrl = v;
+    block.props.embedUrl = embedUrl;
     return next;
   }
 
