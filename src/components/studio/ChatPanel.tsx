@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Coffee, Flower2, GraduationCap, Loader2, Shirt, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Coffee, Flower2, GraduationCap, LayoutTemplate, Loader2, Shirt, Sparkles } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 
 export interface ChatMessage {
@@ -53,9 +53,10 @@ interface Props {
   generating: boolean;
   step: number;
   onSend: (prompt: string) => void;
+  onOpenTemplates?: () => void;
 }
 
-export function ChatPanel({ messages, generating, step, onSend }: Props) {
+export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates }: Props) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -119,7 +120,19 @@ export function ChatPanel({ messages, generating, step, onSend }: Props) {
 
       <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-3 bg-white">
         <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Thử nhanh theo ngành</p>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Thử nhanh theo ngành</p>
+            {onOpenTemplates && (
+              <button
+                type="button"
+                onClick={onOpenTemplates}
+                className="text-[11px] font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+              >
+                <LayoutTemplate className="w-3 h-3" />
+                Kho 10 mẫu
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             {SUGGESTIONS.map(({ title, hint, prompt, icon: Icon, tone }) => (
               <button

@@ -30,6 +30,7 @@ import {
   FolderKanban,
   BarChart3,
   Layers,
+  LayoutTemplate,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { ChatMessage, ChatPanel, GENERATION_STEPS } from "@/components/studio/ChatPanel";
@@ -39,16 +40,20 @@ import { SettingsPanel, StudioSettings } from "@/components/studio/SettingsPanel
 import { PublishModal, PublishState } from "@/components/studio/PublishModal";
 import { HistoryDrawer, VersionRecord } from "@/components/studio/HistoryDrawer";
 import { ImageModal } from "@/components/studio/ImageModal";
+import { TemplateGalleryModal } from "@/components/studio/TemplateGalleryModal";
 import { AnalyticsPanel } from "@/components/studio/AnalyticsPanel";
 import {
   BlockDocumentV2,
   COLOR_THEMES,
   ColorTheme,
+  FONT_CATALOG,
   INDUSTRY_PRESETS,
   TemplateBlockConfig,
   addBlockListItem,
   applyBlockFieldEdit,
   applyLegacyKeyEdit,
+  applyThemeFont,
+  buildDocFromTemplatePreset,
   extractV1FromV2,
   generateLandingPageHtml,
   isBlockDocumentV2,
@@ -56,6 +61,7 @@ import {
   moveBlock,
   removeBlockListItem,
   reorderBlocks,
+  resolveFontOption,
   setBlockVariant,
   toggleBlockVisibility,
 } from "@/lib/blocks/template-engine";
@@ -100,6 +106,7 @@ export default function StudioPage() {
   const [redoStack, setRedoStack] = useState<BlockDocumentV2[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [imageTarget, setImageTarget] = useState<{ blockId: string; field: string }>({ blockId: "blk_hero", field: "heroImage" });
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>("blk_hero");
   const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
@@ -774,7 +781,15 @@ export default function StudioPage() {
             ))}
           </nav>
 
-          {tab === "chat" && <ChatPanel messages={messages} generating={generating} step={step} onSend={handleGenerate} />}
+          {tab === "chat" && (
+            <ChatPanel
+              messages={messages}
+              generating={generating}
+              step={step}
+              onSend={handleGenerate}
+              onOpenTemplates={() => setTemplateModalOpen(true)}
+            />
+          )}
           {tab === "blocks" && (
             <BlockOutlinePanel
               doc={blockDoc}
@@ -842,10 +857,10 @@ export default function StudioPage() {
               </span>
             </div>
 
-            {/* Thanh công cụ: màu sắc + sửa nhanh */}
-            <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-slate-100 bg-white flex-shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="hidden sm:block text-[11px] font-semibold text-slate-400">Màu thương hiệu</span>
+            {/* Thanh công cụ: màu sắc + font + mẫu + sửa nhanh */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2 border-b border-slate-100 bg-white flex-shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span className="hidden sm:block text-[11px] font-semibold text-slate-400">Màu</span>
                 <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Màu thương hiệu">
                   {COLOR_THEMES.map((theme) => {
                     const active = selectedThemeId === theme.id;
@@ -866,6 +881,33 @@ export default function StudioPage() {
                     );
                   })}
                 </div>
+                <select
+                  value={resolveFontOption(blockDoc.theme.fontFamily).id}
+                  onChange={(e) => {
+                    const opt = resolveFontOption(e.target.value);
+                    updateDocWithHistory((prev) => applyThemeFont(prev, opt.id), false);
+                    postToPreview({ type: "PROMPTTOSITE_SET_FONT", googleHref: opt.googleHref, fontCss: opt.cssFamily });
+                    showToast(`Đã đổi font ${opt.label.split(" (")[0]}`);
+                  }}
+                  aria-label="Font chữ tiếng Việt"
+                  title="Font chữ trang"
+                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200/70 text-[11px] font-semibold text-slate-700 border border-slate-200/80 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer max-w-[140px] truncate"
+                >
+                  {FONT_CATALOG.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label.split(" (")[0]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setTemplateModalOpen(true)}
+                  className="btn-ghost px-2 py-1 text-xs text-blue-700 bg-blue-50/70 hover:bg-blue-100/80"
+                  title="Chọn từ thư viện 10 mẫu ngành"
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Mẫu</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -993,11 +1035,24 @@ export default function StudioPage() {
       <ImageModal
         open={imageModalOpen}
         industry={industry}
+        title={imageTarget.field === "heroImage" ? "Đổi ảnh Hero của trang" : "Đổi ảnh hiển thị trong khối"}
         onClose={() => setImageModalOpen(false)}
         onSelect={(url) => {
           updateDocWithHistory((prev) => applyBlockFieldEdit(prev, imageTarget.blockId, imageTarget.field, url), false);
           postToPreview({ type: "PROMPTTOSITE_SET_IMAGE", blockId: imageTarget.blockId, field: imageTarget.field, url });
-          showToast("Đã cập nhật ảnh Hero");
+          showToast(imageTarget.field === "heroImage" ? "Đã cập nhật ảnh Hero" : "Đã cập nhật ảnh khối trang");
+        }}
+      />
+      <TemplateGalleryModal
+        open={templateModalOpen}
+        onClose={() => setTemplateModalOpen(false)}
+        onSelect={(preset) => {
+          const built = buildDocFromTemplatePreset(preset.id, blockDoc.marketing);
+          if (!built) return;
+          setUndoStack((u) => [...u, blockDoc]);
+          setRedoStack([]);
+          loadPage(built.doc, built.preset.industry);
+          showToast(`Đã áp dụng mẫu ${built.preset.name}`);
         }}
       />
       <HistoryDrawer
