@@ -6,15 +6,16 @@ import { Check, Copy, Download, ExternalLink, Loader2, TriangleAlert, X } from "
 export type PublishState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "done"; url: string };
+  | { status: "done"; url: string; updatedExisting?: boolean };
 
 interface Props {
   state: PublishState;
   onClose: () => void;
   onExportZip: () => void;
+  onCreateNewUrl?: () => void;
 }
 
-export function PublishModal({ state, onClose, onExportZip }: Props) {
+export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Props) {
   const [copied, setCopied] = useState(false);
   const [qrFailed, setQrFailed] = useState(false);
 
@@ -76,7 +77,9 @@ export function PublishModal({ state, onClose, onExportZip }: Props) {
               <Check className="w-7 h-7" strokeWidth={3} />
             </div>
             <div>
-              <h3 className="text-xl font-extrabold text-slate-900">Đã xuất bản trang</h3>
+              <h3 className="text-xl font-extrabold text-slate-900">
+                {state.updatedExisting ? "Đã cập nhật trang (giữ nguyên link cũ)" : "Đã xuất bản trang"}
+              </h3>
               <p className="text-sm text-slate-500 mt-1">Khách điền form trên trang này sẽ được lưu vào CRM và báo về Telegram của bạn.</p>
             </div>
 
@@ -113,6 +116,15 @@ export function PublishModal({ state, onClose, onExportZip }: Props) {
                 Tải mã nguồn
               </button>
             </div>
+            {state.updatedExisting && onCreateNewUrl && (
+              <button
+                type="button"
+                onClick={onCreateNewUrl}
+                className="text-xs font-semibold text-slate-500 hover:text-blue-600 underline underline-offset-2 transition"
+              >
+                Đổi sang liên kết mới (liên kết cũ sẽ ngừng hoạt động)
+              </button>
+            )}
           </div>
         )}
       </div>

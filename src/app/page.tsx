@@ -93,6 +93,7 @@ export default function StudioPage() {
   const [blockDoc, setBlockDoc] = useState<BlockDocumentV2>(() => migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"));
   const config = useMemo(() => extractV1FromV2(blockDoc, INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa), [blockDoc, industry]);
   const [projectId, setProjectId] = useState<string>("proj_default");
+  const [siteReady, setSiteReady] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string; industry: IndustryType }[]>([]);
   const [undoStack, setUndoStack] = useState<BlockDocumentV2[]>([]);
   const [redoStack, setRedoStack] = useState<BlockDocumentV2[]>([]);
@@ -244,6 +245,7 @@ export default function StudioPage() {
       .catch(() => {})
       .finally(() => {
         hydrated.current = true;
+        setSiteReady(true);
       });
   }, [loadPage]);
 
@@ -421,7 +423,11 @@ export default function StudioPage() {
       setUndoStack((u) => [...u.slice(-49), blockDoc]);
       setRedoStack([]);
       loadPage(data.blockDoc, data.industry || industry, data.html);
-      showToast("AI đã cập nhật khối thành công");
+      if (data.fallbackReason) {
+        showToast(data.fallbackReason, data.upgradeRequired ? "error" : "ok");
+      } else {
+        showToast(`Đã cập nhật khối bằng ${data.aiMode === "byok" ? "BYOK AI" : "AI hệ thống"}`);
+      }
     } catch (err: any) {
       showToast(err?.message || "Chưa sửa được khối", "error");
     } finally {
@@ -491,17 +497,17 @@ export default function StudioPage() {
     showToast("Đã tải mã nguồn (.zip)");
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (createNewUrl = false) => {
     setPublish({ status: "loading" });
     try {
       const res = await fetch("/api/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, blockDoc, projectId }),
+        body: JSON.stringify({ config, blockDoc, projectId, createNewUrl }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ từ chối yêu cầu");
-      setPublish({ status: "done", url: data.url });
+      setPublish({ status: "done", url: data.url, updatedExisting: Boolean(data.updatedExisting) });
       confetti({ particleCount: 100, spread: 90, origin: { y: 0.4 } });
     } catch (err: any) {
       setPublish({ status: "error", message: err?.message || "Vui lòng thử lại." });
@@ -611,7 +617,7 @@ export default function StudioPage() {
             <Download className="w-3.5 h-3.5 text-slate-500" />
             <span className="hidden sm:inline">Tải ZIP</span>
           </button>
-          <button onClick={handlePublish} className="btn-primary px-3.5 py-2 text-xs">
+          <button onClick={() => handlePublish(false)} disabled={!siteReady} className="btn-primary px-3.5 py-2 text-xs disabled:opacity-60">
             <Globe className="w-3.5 h-3.5" />
             Xuất bản
           </button>
@@ -860,7 +866,14 @@ export default function StudioPage() {
         ))}
       </div>
 
-      {publish && <PublishModal state={publish} onClose={() => setPublish(null)} onExportZip={handleExportZip} />}
+      {publish && (
+        <PublishModal
+          state={publish}
+          onClose={() => setPublish(null)}
+          onExportZip={handleExportZip}
+          onCreateNewUrl={() => handlePublish(true)}
+        />
+      )}
       <ImageModal
         open={imageModalOpen}
         industry={industry}

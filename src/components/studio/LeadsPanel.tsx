@@ -85,15 +85,19 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
             <h3 className="font-bold text-slate-900 text-sm">Khách hàng tiềm năng</h3>
             <p className="text-[11px] text-slate-400">Quản lý trạng thái tư vấn & bảo vệ dữ liệu cá nhân</p>
           </div>
-          {leadQuota && leadQuota.lockedCount > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-              Đã khóa {leadQuota.lockedCount} lead vượt hạn mức {leadQuota.limit}/tháng gói {leadQuota.planName}. <a className="font-bold underline" href="/pricing">Nâng cấp để mở khóa</a>
-            </div>
-          )}
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-2.5 py-1 rounded-full">
             {filtered.length} khách
           </span>
         </div>
+
+        {leadQuota && leadQuota.lockedCount > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
+            Đã khóa {leadQuota.lockedCount} lead vượt hạn mức {leadQuota.limit}/tháng gói {leadQuota.planName}.{" "}
+            <a className="font-bold underline" href="/pricing">
+              Nâng cấp để mở khóa
+            </a>
+          </div>
+        )}
 
         {projects.length > 0 && (
           <select
