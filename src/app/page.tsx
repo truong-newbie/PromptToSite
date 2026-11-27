@@ -32,6 +32,7 @@ import {
   Layers,
   LayoutTemplate,
   Gauge,
+  Sparkles,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { ChatMessage, ChatPanel, GENERATION_STEPS } from "@/components/studio/ChatPanel";
@@ -46,6 +47,7 @@ import { CroAuditModal } from "@/components/studio/CroAuditModal";
 import { AnalyticsPanel } from "@/components/studio/AnalyticsPanel";
 import { runCroAudit } from "@/lib/cro-audit";
 import {
+  BLOCK_CATALOG,
   BlockDocumentV2,
   COLOR_THEMES,
   ColorTheme,
@@ -114,6 +116,8 @@ export default function StudioPage() {
   const croResult = useMemo(() => runCroAudit(blockDoc, siteMeta.publishedSlug), [blockDoc, siteMeta.publishedSlug]);
   const [imageTarget, setImageTarget] = useState<{ blockId: string; field: string }>({ blockId: "blk_hero", field: "heroImage" });
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>("blk_hero");
+  const [aiBarBlockId, setAiBarBlockId] = useState<string | null>(null);
+  const [aiBarPrompt, setAiBarPrompt] = useState("");
   const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
   // HTML nạp vào iframe. Chỉ đổi khi tạo/tải trang mới hoặc đổi bố cục, nên sửa text trực tiếp không làm iframe tải lại.
   const [previewHtml, setPreviewHtml] = useState<string>(() =>
@@ -406,6 +410,15 @@ export default function StudioPage() {
         const bid = event.data.payload?.blockId;
         if (typeof bid === "string" && bid) {
           setSelectedBlockId(bid);
+        }
+      }
+
+      if (event.data.type === "PROMPTTOSITE_OPEN_BLOCK_AI") {
+        const bid = event.data.payload?.blockId;
+        if (typeof bid === "string" && bid) {
+          setSelectedBlockId(bid);
+          setAiBarBlockId(bid);
+          setAiBarPrompt("");
         }
       }
     };
@@ -979,6 +992,77 @@ export default function StudioPage() {
 
             {/* Khung trang */}
             <div className="flex-1 relative min-h-0 bg-white">
+              {aiBarBlockId && (() => {
+                const activeBlk = blockDoc.blocks.find((b) => b.id === aiBarBlockId);
+                const blkLabel = activeBlk ? (BLOCK_CATALOG[activeBlk.type]?.label || activeBlk.type) : aiBarBlockId;
+                const isBusy = patchingBlockId === aiBarBlockId;
+                return (
+                  <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-xl bg-white/95 backdrop-blur-md border border-blue-200 rounded-2xl shadow-xl p-3 space-y-2 animate-pop">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                        Sửa khối “{blkLabel}” bằng AI
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAiBarBlockId(null)}
+                        aria-label="Đóng thanh sửa AI"
+                        className="text-xs font-bold text-slate-400 hover:text-slate-700 px-1.5 py-0.5 rounded-lg hover:bg-slate-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Ngắn gọn hơn", prompt: "Viết lại khối này ngắn gọn, súc tích hơn 30%" },
+                        { label: "Tăng khan hiếm", prompt: "Nhấn mạnh ưu đãi có hạn và lời kêu gọi hành động mạnh hơn" },
+                        { label: "Chuyên nghiệp hơn", prompt: "Viết lại theo giọng văn chuyên gia uy tín, thuyết phục hơn" },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            await handleAiPatchBlock(aiBarBlockId, chip.prompt);
+                            setAiBarBlockId(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition disabled:opacity-50"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                    <form
+                      className="flex gap-1.5"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!aiBarPrompt.trim() || isBusy) return;
+                        await handleAiPatchBlock(aiBarBlockId, aiBarPrompt.trim());
+                        setAiBarPrompt("");
+                        setAiBarBlockId(null);
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        value={aiBarPrompt}
+                        onChange={(e) => setAiBarPrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setAiBarBlockId(null);
+                        }}
+                        placeholder={`Nhập yêu cầu sửa khối ${blkLabel.toLowerCase()}...`}
+                        className="field py-1.5 text-xs flex-1 bg-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isBusy || !aiBarPrompt.trim()}
+                        className="btn-primary px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+                      >
+                        {isBusy ? "Đang sửa..." : "Áp dụng"}
+                      </button>
+                    </form>
+                  </div>
+                );
+              })()}
               <iframe
                 ref={iframeRef}
                 srcDoc={previewHtml}
@@ -1055,6 +1139,9 @@ export default function StudioPage() {
       {publish && (
         <PublishModal
           state={publish}
+          brandName={config.brandName}
+          headline={config.headline}
+          discountText={config.discountText}
           onClose={() => setPublish(null)}
           onExportZip={handleExportZip}
           onCreateNewUrl={() => handlePublish(true)}

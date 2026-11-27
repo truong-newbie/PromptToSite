@@ -45,6 +45,18 @@
     body.edit-mode-active .edit-mode-badge { display: flex; }
     .edit-image-btn { display: none; }
     body.edit-mode-active .edit-image-btn { display: inline-flex; }
+    body.p2s-in-studio [data-p2s-block] { position: relative; }
+    body.p2s-in-studio [data-p2s-block]:hover { outline: 2px dashed rgba(37,99,235,.45); outline-offset: -2px; }
+    .p2s-block-ai-btn {
+      display: none; position: absolute; top: 10px; right: 12px; z-index: 35;
+      align-items: center; gap: 5px; padding: 6px 11px; border-radius: 9999px;
+      background: #0f172a; color: #fff; font-size: 11px; font-weight: 700;
+      box-shadow: 0 8px 20px rgba(15,23,42,.22); border: 1px solid rgba(255,255,255,.15);
+      cursor: pointer; transition: transform .15s ease, background .15s ease;
+    }
+    .p2s-block-ai-btn:hover { background: #2563eb; transform: translateY(-1px); }
+    body.p2s-in-studio [data-p2s-block]:hover > .p2s-block-ai-btn,
+    body.p2s-in-studio [data-p2s-block]:focus-within > .p2s-block-ai-btn { display: inline-flex; }
   </style>
 </head>
 <body class="antialiased pb-16 md:pb-0 {{runtime.bodyEditClass}}">
@@ -397,12 +409,33 @@
         });
       });
 
+      if (inStudio) {
+        document.body.classList.add('p2s-in-studio');
+      }
+
       document.querySelectorAll('[data-p2s-block]').forEach(function (sec) {
+        var bid = sec.getAttribute('data-p2s-block') || '';
+        if (inStudio && bid) {
+          var aiBtn = document.createElement('button');
+          aiBtn.type = 'button';
+          aiBtn.className = 'p2s-block-ai-btn';
+          aiBtn.setAttribute('contenteditable', 'false');
+          aiBtn.textContent = '✨ Sửa bằng AI';
+          aiBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.parent.postMessage({
+              type: 'PROMPTTOSITE_OPEN_BLOCK_AI',
+              payload: { blockId: bid }
+            }, '*');
+          });
+          sec.appendChild(aiBtn);
+        }
         sec.addEventListener('click', function () {
           if (!document.body.classList.contains('edit-mode-active')) return;
           window.parent.postMessage({
             type: 'PROMPTTOSITE_BLOCK_SELECT',
-            payload: { blockId: sec.getAttribute('data-p2s-block') || '' }
+            payload: { blockId: bid }
           }, '*');
         });
       });
