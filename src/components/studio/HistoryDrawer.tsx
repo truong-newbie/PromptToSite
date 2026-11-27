@@ -35,6 +35,15 @@ export function HistoryDrawer({ projectId, open, onClose, onRestore }: Props) {
       .finally(() => setLoading(false));
   }, [open, projectId]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const badge = (source: VersionRecord["source"]) => {
@@ -60,21 +69,43 @@ export function HistoryDrawer({ projectId, open, onClose, onRestore }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
-      <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Lịch sử phiên bản"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col"
+      >
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-blue-600" />
             <h3 className="text-sm font-extrabold text-slate-900">Lịch sử phiên bản (Tối đa 50 bản)</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
           {loading ? (
-            <p className="text-xs text-slate-400 text-center py-8">Đang tải lịch sử phiên bản...</p>
+            <div className="space-y-2.5" aria-busy="true" aria-label="Đang tải lịch sử phiên bản">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
+                  <div className="h-3.5 w-32 rounded skeleton" />
+                  <div className="h-3 w-48 rounded skeleton" />
+                  <div className="h-2.5 w-24 rounded skeleton" />
+                </div>
+              ))}
+            </div>
           ) : versions.length === 0 ? (
             <p className="text-xs text-slate-400 text-center py-8">Chưa có phiên bản nào được lưu.</p>
           ) : (
