@@ -97,8 +97,15 @@ function llmHttpSucceeded(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "httpStatus200" in error);
 }
 
-async function callGemini(systemPrompt: string, userPrompt: string, apiKey: string): Promise<unknown> {
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", {
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+
+async function callGeminiModel(
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  apiKey: string
+): Promise<unknown> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
@@ -107,18 +114,40 @@ async function callGemini(systemPrompt: string, userPrompt: string, apiKey: stri
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Gemini trả về lỗi ${res.status}`);
+  if (!res.ok) throw new Error(`Gemini (${model}) trả về lỗi ${res.status}`);
   const data = await res.json();
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw Object.assign(new Error("Gemini không trả về nội dung"), { httpStatus200: true });
+  if (!text) throw Object.assign(new Error(`Gemini (${model}) không trả về nội dung`), { httpStatus200: true });
   try {
     return JSON.parse(text);
   } catch {
-    throw Object.assign(new Error("Gemini trả JSON không hợp lệ"), { httpStatus200: true });
+    throw Object.assign(new Error(`Gemini (${model}) trả JSON không hợp lệ`), { httpStatus200: true });
   }
 }
 
-async function callOpenAI(systemPrompt: string, userPrompt: string, apiKey: string): Promise<unknown> {
+async function callGemini(
+  systemPrompt: string,
+  userPrompt: string,
+  apiKey: string
+): Promise<{ raw: unknown; modelName: string }> {
+  let lastError: unknown;
+  for (const model of GEMINI_MODELS) {
+    try {
+      const raw = await callGeminiModel(model, systemPrompt, userPrompt, apiKey);
+      return { raw, modelName: model };
+    } catch (err) {
+      lastError = err;
+      if (llmHttpSucceeded(err)) throw err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Gemini không phản hồi");
+}
+
+async function callOpenAI(
+  systemPrompt: string,
+  userPrompt: string,
+  apiKey: string
+): Promise<{ raw: unknown; modelName: string }> {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
@@ -139,9 +168,28 @@ async function callOpenAI(systemPrompt: string, userPrompt: string, apiKey: stri
   const content = data.choices?.[0]?.message?.content;
   if (!content) throw Object.assign(new Error("OpenAI không trả về nội dung"), { httpStatus200: true });
   try {
-    return JSON.parse(content);
+    return { raw: JSON.parse(content), modelName: "gpt-4o-mini" };
   } catch {
     throw Object.assign(new Error("OpenAI trả JSON không hợp lệ"), { httpStatus200: true });
+  }
+}
+
+async function callConfiguredLlm(
+  systemPrompt: string,
+  userPrompt: string,
+  credentials: NonNullable<AiCredentials>
+): Promise<{ raw: unknown; modelName: string }> {
+  if (credentials.provider === "openai") {
+    return callOpenAI(systemPrompt, userPrompt, credentials.apiKey);
+  }
+  try {
+    return await callGemini(systemPrompt, userPrompt, credentials.apiKey);
+  } catch (err) {
+    const openaiKey = process.env.OPENAI_API_KEY?.trim();
+    if (credentials.aiMode === "system" && !llmHttpSucceeded(err) && openaiKey) {
+      return callOpenAI(systemPrompt, userPrompt, openaiKey);
+    }
+    throw err;
   }
 }
 
@@ -229,9 +277,8 @@ export async function POST(req: Request) {
           const catalog = BLOCK_CATALOG[target.type];
           const patchSys = `Bạn là chuyên gia CRO & Copywriter. Hãy cập nhật DUY NHẤT JSON props (và tùy chọn variant trong [${catalog.variants.map((v) => v.id).join(", ")}]) cho khối "${target.type}" dựa trên yêu cầu của người dùng. Trả về JSON dạng { "variant": "...", "props": { ...giữ nguyên các key hiện có... } }.`;
           const patchUser = `Props hiện tại:\n${patchProps}\n\nYêu cầu sửa khối này: "${prompt}"`;
-          const raw = (credentials.provider === "gemini"
-            ? await callGemini(patchSys, patchUser, credentials.apiKey)
-            : await callOpenAI(patchSys, patchUser, credentials.apiKey)) as Record<string, any>;
+          const { raw: rawRes, modelName } = await callConfiguredLlm(patchSys, patchUser, credentials);
+          const raw = rawRes as Record<string, any>;
           if (raw && typeof raw.props === "object") {
             nextProps = raw.props;
           } else if (raw && typeof raw === "object") {
@@ -240,10 +287,11 @@ export async function POST(req: Request) {
           if (typeof raw?.variant === "string" && catalog.variants.some((v) => v.id === raw.variant)) {
             nextVariant = raw.variant;
           }
-          usedProvider = credentials.provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+          usedProvider = modelName;
           aiMode = credentials.aiMode;
           creditCharged = credentials.isSystemKey;
         } catch (err: any) {
+          console.warn("[AI generate patch fallback]", err instanceof Error ? err.message : "unknown");
           if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
           aiMode = "smart-engine";
           creditCharged = llmHttpSucceeded(err) && credentials.isSystemKey;
@@ -286,17 +334,19 @@ export async function POST(req: Request) {
 
     if (credentials) {
       try {
-        const raw =
-          credentials.provider === "gemini"
-            ? await callGemini(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, credentials.apiKey)
-            : await callOpenAI(CRO_SYSTEM_PROMPT, `Tạo Landing Page cho yêu cầu: "${prompt}"`, credentials.apiKey);
+        const { raw, modelName } = await callConfiguredLlm(
+          CRO_SYSTEM_PROMPT,
+          `Tạo Landing Page cho yêu cầu: "${prompt}"`,
+          credentials
+        );
         rawObj = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
         industry = explicitIndustry && explicitIndustry in INDUSTRY_PRESETS ? explicitIndustry : detectIndustry(prompt);
         config = normalizeConfig(rawObj, INDUSTRY_PRESETS[industry]);
-        usedProvider = credentials.provider === "gemini" ? "gemini-2.0-flash" : "gpt-4o-mini";
+        usedProvider = modelName;
         aiMode = credentials.aiMode;
         creditCharged = credentials.isSystemKey;
       } catch (err: any) {
+        console.warn("[AI generate full fallback]", err instanceof Error ? err.message : "unknown");
         if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
         aiMode = "smart-engine";
         creditCharged = llmHttpSucceeded(err) && credentials.isSystemKey;

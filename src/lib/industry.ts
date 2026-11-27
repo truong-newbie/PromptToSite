@@ -50,7 +50,10 @@ export function extractSemanticConfig(
   const afterCho = prompt.match(
     /(?:cho|của)\s+(\p{Lu}[^,.\n]{2,48}?)(?=,|\.|$|\s+(?:giảm|khuyến|ưu đãi|mua|có|với|học bổng|trợ giá))/u
   );
-  const brand = (quoted?.[1] || afterCho?.[1] || "").trim();
+  const afterDescriptor = prompt.match(
+    /(?:cho|của)\s+[^,.\n]*?(\p{Lu}[\p{L}\p{N}&.\-]+(?:\s+\p{Lu}[\p{L}\p{N}&.\-]+){0,3})(?=\s+(?:ở|tại|giảm|khuyến|ưu đãi|mua|có|với|tông|màu)|,|\.|$)/u
+  );
+  const brand = (quoted?.[1] || afterCho?.[1] || afterDescriptor?.[1] || "").trim();
   if (brand.length > 2) config.brandName = brand;
 
   const phone = prompt.match(/(0\d{9,10}|\+84\d{9,10})/);
