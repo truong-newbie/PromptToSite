@@ -1,18 +1,13 @@
-import { PlanTier } from "./types";
+import { LeadSubmission, PlanTier } from "./types";
 import { PLAN_LIMITS, StoredSubscription, getLeads, getUserSubscription, listProjects } from "./store";
-import { LeadSubmission } from "./types";
+import { getVietnamMonthKey, resolveEffectivePlanTier } from "./store/shared";
 
 export type QuotaCheckResult =
   | { allowed: true }
   | { allowed: false; status: 402; error: string; limitType: "projects" | "ai" | "domains" };
 
 export function getEffectivePlanTier(sub: StoredSubscription): PlanTier {
-  if (sub.planTier === "free") return "free";
-  if (sub.status !== "active") return "free";
-  if (sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() < Date.now()) {
-    return "free";
-  }
-  return sub.planTier;
+  return resolveEffectivePlanTier(sub);
 }
 
 export async function getUsageSummary(userId: string) {
@@ -31,7 +26,7 @@ export async function getUsageSummary(userId: string) {
       domainsCount,
       maxDomains: planInfo.maxDomains,
       aiCreditsRemaining: effectiveTier === "free" && sub.planTier !== "free"
-        ? PLAN_LIMITS.free.maxAiPerMonth
+        ? Math.min(sub.aiCreditsRemaining, PLAN_LIMITS.free.maxAiPerMonth)
         : Math.min(sub.aiCreditsRemaining, planInfo.maxAiPerMonth),
       aiUsedThisMonth: sub.aiUsedThisMonth,
       maxAiPerMonth: planInfo.maxAiPerMonth,
@@ -90,38 +85,56 @@ export async function assertCanAttachDomain(userId: string, projectId: string): 
   return { allowed: true };
 }
 
-export async function getLeadVisibilityQuota(userId: string): Promise<{
+export interface LeadVisibilityQuota {
   maxLeadsPerMonth: number;
   leadsThisMonth: number;
   isOverLimit: boolean;
   planName: string;
   lockedCount: number;
-}> {
-  const [sub, allLeads] = await Promise.all([getUserSubscription(userId), getLeads({ userId })]);
-  const summary = await getUsageSummary(userId);
-  const limit = summary.planInfo.maxLeadsPerMonth;
-  const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7);
+}
+
+function isLeadLocked(lead: LeadSubmission, limit: number): boolean {
+  if (limit <= 0) return false;
+  return typeof lead.monthlySeq === "number" && lead.monthlySeq > limit;
+}
+
+export async function getLeadVisibilityQuota(userId: string, preloadedAllLeads?: LeadSubmission[]): Promise<LeadVisibilityQuota> {
+  const [sub, allLeads] = await Promise.all([
+    getUserSubscription(userId),
+    preloadedAllLeads ? Promise.resolve(preloadedAllLeads) : getLeads({ userId }),
+  ]);
+  const effectiveTier = getEffectivePlanTier(sub);
+  const planInfo = PLAN_LIMITS[effectiveTier] || PLAN_LIMITS.free;
+  const limit = planInfo.maxLeadsPerMonth;
+  const currentMonth = getVietnamMonthKey();
   const thisMonth = allLeads.filter((lead) => {
     const created = lead.createdAt ? new Date(lead.createdAt) : new Date(0);
-    return created.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7) === month;
+    return getVietnamMonthKey(created) === currentMonth;
   });
-  const lockedCount = limit > 0 ? thisMonth.filter((lead) => (lead.monthlySeq || 0) > limit).length : 0;
+  const lockedCount = allLeads.filter((lead) => isLeadLocked(lead, limit)).length;
   return {
     maxLeadsPerMonth: limit,
     leadsThisMonth: thisMonth.length,
-    isOverLimit: limit > 0 && thisMonth.length > limit,
-    planName: summary.planInfo.name,
+    isOverLimit: limit > 0 && (thisMonth.length > limit || lockedCount > 0),
+    planName: planInfo.name,
     lockedCount,
   };
 }
 
-export async function applyLeadSoftCap(userId: string, leads: LeadSubmission[]): Promise<LeadSubmission[]> {
-  const quota = await getLeadVisibilityQuota(userId);
-  if (quota.maxLeadsPerMonth <= 0) return leads;
+export async function applyLeadSoftCap(
+  userId: string,
+  leads: LeadSubmission[],
+  precomputedQuota?: Pick<LeadVisibilityQuota, "maxLeadsPerMonth">
+): Promise<LeadSubmission[]> {
+  let limit = precomputedQuota?.maxLeadsPerMonth;
+  if (typeof limit !== "number") {
+    const sub = await getUserSubscription(userId);
+    const effectiveTier = getEffectivePlanTier(sub);
+    limit = (PLAN_LIMITS[effectiveTier] || PLAN_LIMITS.free).maxLeadsPerMonth;
+  }
+  if (limit <= 0) return leads;
   return leads.map((lead) => {
-    const seq = lead.monthlySeq;
-    const locked = typeof seq === "number" ? seq > quota.maxLeadsPerMonth : false;
-    if (!locked) return lead;
+    if (!isLeadLocked(lead, limit!)) return lead;
     return {
       ...lead,
       phone: lead.phone.replace(/^(\+84|0)(.*)(.{3})$/, "$1****$3"),

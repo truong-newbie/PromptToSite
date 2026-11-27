@@ -7,7 +7,9 @@ import {
   SUBSCRIPTIONS_FILE,
   StoredBillingOrder,
   StoredSubscription,
+  getVietnamMonthKey,
   loadList,
+  resolveEffectivePlanTier,
   serialize,
   writeJson,
 } from "./shared";
@@ -26,13 +28,15 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
         status: "active",
       },
     });
-    const period = sub.usagePeriodStart ?? sub.updatedAt;
     const now = new Date();
-    const vietnamNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-    const vietnamPeriod = new Date(period.getTime() + 7 * 60 * 60 * 1000);
-    if (vietnamNow.getUTCMonth() !== vietnamPeriod.getUTCMonth() || vietnamNow.getUTCFullYear() !== vietnamPeriod.getUTCFullYear()) {
-      const tier = (sub.planTier as PlanTier) || "free";
-      const effective = sub.status === "active" ? tier : "free";
+    const currentMonth = getVietnamMonthKey(now);
+    const periodMonth = getVietnamMonthKey(sub.usagePeriodStart ?? sub.updatedAt);
+    const effective = resolveEffectivePlanTier({
+      planTier: (sub.planTier as PlanTier) || "free",
+      status: (sub.status as StoredSubscription["status"]) || "active",
+      currentPeriodEnd: sub.currentPeriodEnd?.toISOString(),
+    });
+    if (currentMonth !== periodMonth) {
       sub = await prisma.subscription.update({
         where: { userId },
         data: {
@@ -41,6 +45,11 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
           aiUsedThisMonth: 0,
           aiCreditsRemaining: PLAN_LIMITS[effective]?.maxAiPerMonth ?? PLAN_LIMITS.free.maxAiPerMonth,
         },
+      });
+    } else if (effective === "free" && sub.planTier !== "free" && sub.aiCreditsRemaining > PLAN_LIMITS.free.maxAiPerMonth) {
+      sub = await prisma.subscription.update({
+        where: { userId },
+        data: { aiCreditsRemaining: PLAN_LIMITS.free.maxAiPerMonth },
       });
     }
     return {
@@ -76,18 +85,24 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
       subs.push(sub);
       await writeJson(SUBSCRIPTIONS_FILE, subs);
     } else {
-      const periodText = sub.usagePeriodStart || sub.updatedAt;
       const now = new Date();
-      const currentMonth = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 7);
-      const periodMonth = new Date(new Date(periodText).getTime() + 7 * 3600000).toISOString().slice(0, 7);
+      const currentMonth = getVietnamMonthKey(now);
+      const periodMonth = getVietnamMonthKey(new Date(sub.usagePeriodStart || sub.updatedAt));
+      const effective = resolveEffectivePlanTier(sub);
+      let dirty = false;
       if (periodMonth !== currentMonth) {
         sub.usagePeriodStart = now.toISOString();
         sub.leadsThisMonth = 0;
         sub.aiUsedThisMonth = 0;
-        sub.aiCreditsRemaining = PLAN_LIMITS[sub.status === "active" ? sub.planTier : "free"].maxAiPerMonth;
+        sub.aiCreditsRemaining = PLAN_LIMITS[effective].maxAiPerMonth;
         sub.updatedAt = now.toISOString();
-        await writeJson(SUBSCRIPTIONS_FILE, subs);
+        dirty = true;
+      } else if (effective === "free" && sub.planTier !== "free" && sub.aiCreditsRemaining > PLAN_LIMITS.free.maxAiPerMonth) {
+        sub.aiCreditsRemaining = PLAN_LIMITS.free.maxAiPerMonth;
+        sub.updatedAt = now.toISOString();
+        dirty = true;
       }
+      if (dirty) await writeJson(SUBSCRIPTIONS_FILE, subs);
     }
     return sub!;
   });
@@ -183,6 +198,8 @@ export async function incrementAiUsage(userId: string): Promise<void> {
 
 export async function reserveAiUsage(userId: string): Promise<boolean> {
   if (!userId) return false;
+  // Bảo đảm reset chu kỳ tháng / hạ gói hết hạn trước khi kiểm tra trừ lượt
+  await getUserSubscription(userId);
   const prisma = getPrisma();
   if (prisma) {
     const result = await prisma.subscription.updateMany({

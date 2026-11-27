@@ -149,6 +149,30 @@ export const PLAN_LIMITS: Record<
   agency: { name: "Agency / Business", priceVnd: 1299000, maxProjects: 9999, maxLeadsPerMonth: 999999, maxAiPerMonth: 999999, maxDomains: 9999, hideBadge: true },
 };
 
+const VN_OFFSET_MS = 7 * 3600_000;
+
+export function getVietnamMonthKey(date: Date = new Date()): string {
+  const safe = Number.isNaN(date.getTime()) ? new Date(0) : date;
+  return new Date(safe.getTime() + VN_OFFSET_MS).toISOString().slice(0, 7);
+}
+
+export function getVietnamMonthStartUtc(now: Date = new Date()): Date {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS);
+  const vnStartUtc = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), 1, 0, 0, 0);
+  return new Date(vnStartUtc - VN_OFFSET_MS);
+}
+
+export function resolveEffectivePlanTier(
+  sub: Pick<StoredSubscription, "planTier" | "status" | "currentPeriodEnd">
+): PlanTier {
+  if (sub.planTier === "free") return "free";
+  if (sub.status !== "active") return "free";
+  if (sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() < Date.now()) {
+    return "free";
+  }
+  return sub.planTier;
+}
+
 const g = globalThis as unknown as {
   __p2s?: {
     leads: LeadSubmission[] | null;
