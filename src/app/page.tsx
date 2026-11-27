@@ -120,6 +120,7 @@ export default function StudioPage() {
   const [publish, setPublish] = useState<PublishState | null>(null);
   const [currentUser, setCurrentUser] = useState<{ fullName: string; email: string } | null>(null);
   const [planInfo, setPlanInfo] = useState<{ planTier: string; name: string } | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const hydrated = useRef(false);
@@ -599,50 +600,86 @@ export default function StudioPage() {
               ) : (
                 projects.map((p) => (
                   <option key={p.id} value={p.id}>
-                    📁 {p.name}
+                    {p.name}
                   </option>
                 ))
               )}
-              <option value="__manage__">➕ Quản lý / Tạo dự án mới...</option>
+              <option value="__manage__">+ Quản lý / Tạo dự án mới...</option>
             </select>
-            <Link href="/projects" className="btn-ghost px-2.5 py-2 text-xs" title="Danh sách dự án">
+            <Link href="/projects" className="btn-ghost min-h-[38px] px-2.5 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Danh sách dự án">
               <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
             </Link>
           </div>
-          <Link href="/pricing" className="btn-ghost px-3 py-2 text-xs" title="Gói dịch vụ & Nâng cấp">
-            <Award className="w-3.5 h-3.5 text-amber-500" />
-            <span className="hidden md:inline">{planInfo ? planInfo.name : "Bảng giá"}</span>
-          </Link>
-          <button onClick={handleExportZip} className="btn-ghost px-3 py-2 text-xs" title="Tải mã nguồn sạch (.zip)">
+          <button onClick={handleExportZip} className="btn-ghost min-h-[38px] px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Tải mã nguồn sạch (.zip)">
             <Download className="w-3.5 h-3.5 text-slate-500" />
             <span className="hidden sm:inline">Tải ZIP</span>
           </button>
-          <button onClick={() => handlePublish(false)} disabled={!siteReady} className="btn-primary px-3.5 py-2 text-xs disabled:opacity-60">
+          <button onClick={() => handlePublish(false)} disabled={!siteReady} className="btn-primary min-h-[38px] px-3.5 py-2 text-xs disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             <Globe className="w-3.5 h-3.5" />
             Xuất bản
           </button>
-          {currentUser && (
-            <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-slate-200">
-              <Link
-                href="/login"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition"
-                title={currentUser.email}
-              >
-                <UserIcon className="w-3.5 h-3.5 text-blue-600" />
-                <span className="max-w-[110px] truncate">{currentUser.fullName}</span>
-              </Link>
-              <button
-                onClick={async () => {
-                  await fetch("/api/auth", { method: "DELETE" });
-                  window.location.href = "/login";
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                title="Đăng xuất"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          <div className="relative pl-1.5 border-l border-slate-200">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((o) => !o)}
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-1.5 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              title={currentUser?.email || "Tài khoản & Gói dịch vụ"}
+            >
+              <UserIcon className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
+              <span className="hidden sm:inline max-w-[100px] truncate">{currentUser?.fullName || "Tài khoản"}</span>
+            </button>
+            {accountMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setAccountMenuOpen(false)} />
+                <div
+                  role="menu"
+                  onKeyDown={(e) => e.key === "Escape" && setAccountMenuOpen(false)}
+                  className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl p-2 z-50 space-y-1 text-xs"
+                >
+                  {currentUser && (
+                    <div className="px-3 py-2 border-b border-slate-100 space-y-0.5">
+                      <p className="font-bold text-slate-900 truncate">{currentUser.fullName}</p>
+                      <p className="text-[11px] text-slate-400 truncate">{currentUser.email}</p>
+                    </div>
+                  )}
+                  <Link
+                    href="/pricing"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-50 text-slate-700 font-semibold transition"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Award className="w-3.5 h-3.5 text-amber-500" />
+                      Gói dịch vụ
+                    </span>
+                    <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                      {planInfo?.name || "Free Trial"}
+                    </span>
+                  </Link>
+                  <Link
+                    href="/projects"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-50 text-slate-700 font-semibold transition"
+                  >
+                    <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
+                    Quản lý dự án
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch("/api/auth", { method: "DELETE" });
+                      window.location.href = "/login";
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-600 font-semibold transition text-left"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Đăng xuất
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 

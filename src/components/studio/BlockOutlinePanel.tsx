@@ -105,8 +105,9 @@ export function BlockOutlinePanel({
                   type="button"
                   disabled={index === 0}
                   onClick={() => onMoveBlock(block.id, "up")}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+                  className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   title="Đẩy lên trên"
+                  aria-label="Đẩy lên trên"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
@@ -114,18 +115,20 @@ export function BlockOutlinePanel({
                   type="button"
                   disabled={index === doc.blocks.length - 1}
                   onClick={() => onMoveBlock(block.id, "down")}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+                  className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   title="Đẩy xuống dưới"
+                  aria-label="Đẩy xuống dưới"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleVisible(block.id)}
-                  className={`p-1 rounded-lg transition ${
+                  className={`p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     block.visible ? "text-emerald-600 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"
                   }`}
                   title={block.visible ? "Ẩn khối này" : "Hiện khối này"}
+                  aria-label={block.visible ? "Ẩn khối này" : "Hiện khối này"}
                 >
                   {block.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>

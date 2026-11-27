@@ -61,12 +61,31 @@ export function AnalyticsPanel({ projectId }: { projectId: string }) {
         </div>
         <button
           onClick={loadAnalytics}
-          className="btn-ghost px-2.5 py-1.5 text-xs"
+          className="btn-ghost min-w-[36px] min-h-[36px] px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           title="Làm mới số liệu"
+          aria-label="Làm mới số liệu thống kê"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+
+      {loading && !data ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Đang tải thống kê">
+          <div className="grid grid-cols-2 gap-2.5">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="p-3.5 rounded-2xl bg-white ring-1 ring-slate-200 space-y-2.5">
+                <div className="h-3 w-20 rounded skeleton" />
+                <div className="h-7 w-14 rounded skeleton" />
+              </div>
+            ))}
+          </div>
+          <div className="p-4 rounded-2xl bg-white ring-1 ring-slate-200 space-y-3">
+            <div className="h-3.5 w-36 rounded skeleton" />
+            <div className="h-28 w-full rounded-xl skeleton" />
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* 4 chỉ số chính */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -173,6 +192,8 @@ export function AnalyticsPanel({ projectId }: { projectId: string }) {
           </svg>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
