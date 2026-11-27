@@ -49,6 +49,15 @@
   - `/pricing` hiển thị nút *"Thanh toán sắp mở (Beta)"* và thông báo thân thiện, không còn gọi nhầm webhook sandbox `401`.
   - Smart Engine trích xuất chính xác tên thương hiệu `"SmileCare"` và màu `#1d4ed8` từ prompt *"Tạo landing page cho phòng khám nha khoa SmileCare ở Hà Nội, tông xanh dương"*.
 
+### 1.7. Nâng cấp Hướng B — Thư viện Mẫu 1-Click, Gallery Before–After, Đổi Ảnh Đa Khối & Font Tiếng Việt (PASS)
+- **Thư viện 10 Mẫu Ngành (`TemplateGalleryModal`):** Mở mượt từ Studio (`"Mẫu"` / `"Kho 10 mẫu"`), lọc nhóm ngành (*Thẩm mỹ & Y tế*...), áp dụng 1-click mẫu *"Nha khoa Thẩm mỹ"* (`Nha Khoa SmileCare`) cập nhật ngay 10 khối (`10/10 bật`) và giữ nguyên cấu hình `marketing`.
+- **Khối `gallery` (2 biến thể `grid-showcase` & `before-after`):** Chuyển đổi qua lại mượt giữa lưới 3 ảnh thực tế và thanh kéo so sánh Trước – Sau; kéo `[data-p2s-ba-slider]` cập nhật `--ba-pos` (`50% → 75%`) trên trang thật `/s/qa-dirb-5921`.
+- **Đổi ảnh đa khối (`Sửa nhanh` + `ImageModal`):** Bấm `"Đổi ảnh Trước"` trên khối Before–After mở đúng `ImageModal` (*"Đổi ảnh hiển thị trong khối"*), đổi ảnh tức thì trong iframe không vỡ layout.
+- **Bộ chọn Font chữ tiếng Việt:** Chuyển đổi qua lại `Playfair + Jakarta` và `Be Vietnam Pro` cập nhật `--font-body` & `#p2sGoogleFontLink` ngay trong preview và giữ nguyên trên trang xuất bản `/s/qa-dirb-5921`.
+- **Xác nhận live bản vá `1010266`:**
+  - Tắt *Sửa nhanh* trong Studio preview: `0` request tới `connect.facebook.net`, `analytics.tiktok.com` hoặc `googletagmanager.com`.
+  - Trang live `/s/qa-dirb-5921` đạt `0` console error / `0` CSP error (`POST https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6` → `200 OK`), tương thích `1440×900` và `375×812` (`overflowX: false`).
+
 ---
 
 ## 2. Các vấn đề phát hiện trong các đợt kiểm thử & trạng thái xử lý
@@ -59,7 +68,7 @@
 | **2. Lỗi 404 thoáng qua tại `&tab=settings`** | `SettingsPanel` gọi API với `projectId=proj_default` trước khi UUID tải xong. | **Đã sửa & xác minh PASS** (`7af74c4` → `0` lỗi `404`, `0` console error khi F5). |
 | **3. Thanh toán PayOS chưa gắn key thật** | Bấm nâng cấp trên `/pricing` mở Sandbox và bị webhook chặn `401`. | **Đã sửa & xác minh PASS** (`eacb0f4` → hiển thị *"Thanh toán sắp mở (Beta)"* khi thiếu `PAYOS_*`). |
 | **4. Accessibility form `/login`** | 2 cảnh báo thiếu `htmlFor`/`id` trên `/login`. | **Đã sửa & xác minh PASS** (`eacb0f4`). |
-| **5. Ads Pixel chạy trong Studio Preview & TikTok CSP** | Studio `srcdoc` iframe chạy script Pixel khi tắt *Sửa nhanh*; trang live báo lỗi CSP với `https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6`. | **Đã sửa trong code (`1010266`)** — thêm `disablePixels: true` cho mọi luồng preview Studio và mở `https://analytics-ipv6.tiktokw.us` + `https://*.tiktokw.us` trong `buildPublishedCspForHtml`; đã pass `tsc` + `next build` *(chờ Vercel deploy để xác nhận live)*. |
+| **5. Ads Pixel chạy trong Studio Preview & TikTok CSP** | Studio `srcdoc` iframe chạy script Pixel khi tắt *Sửa nhanh*; trang live báo lỗi CSP với `https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6`. | **Đã sửa & xác minh PASS** (`1010266` → `0` request Pixel trong Studio preview; `POST .../enrich_ipv6` trả `200`, `0` lỗi CSP trên `/s/qa-dirb-5921`). |
 
 ---
 
