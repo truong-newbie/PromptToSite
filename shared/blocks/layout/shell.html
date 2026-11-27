@@ -239,11 +239,12 @@
           if (!/^(\+84|0)\d{9,10}$/.test(phone)) return showError('Số điện thoại chưa đúng (VD: 0988123456).');
           if (consentEl && !consentEl.checked) return showError('Vui lòng đồng ý với Chính sách bảo mật dữ liệu cá nhân.');
 
+          var leadEventId = 'lead_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
           function done() {
             form.classList.add('hidden');
             if (successMsg) successMsg.classList.remove('hidden');
             if (!inStudio && typeof window.__p2sTrackLead === 'function') {
-              window.__p2sTrackLead({ content_name: selectedPackage || BRAND });
+              window.__p2sTrackLead({ content_name: selectedPackage || BRAND, event_id: leadEventId });
             }
           }
           if (fd.get('website')) return done();
@@ -257,7 +258,10 @@
           var lead = {
             fullName: fullName,
             phone: phone,
+            email: String(fd.get('email') || '').trim(),
             note: String(fd.get('note') || '').trim(),
+            eventId: leadEventId,
+            sourceUrl: window.location.href,
             brandName: BRAND,
             consentAt: new Date().toISOString(),
             attribution: Object.keys(leadAttr).length ? leadAttr : undefined

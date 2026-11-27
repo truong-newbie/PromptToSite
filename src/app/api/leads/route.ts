@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { sendTelegramNotification } from "@/lib/telegram";
-import { addLead, getLeads, getProjectById, getProjectIntegration, getPublished, getSite, incrementLeadUsage } from "@/lib/store";
+import { addLead, getLeads, getProjectById, getProjectIntegration, getPublished, getSite, incrementLeadUsage, saveProjectIntegration } from "@/lib/store";
 import { decryptSecret } from "@/lib/crypto";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit, getTrustedClientIp } from "@/lib/ratelimit";
-import { dispatchLeadWebhook, sendEmailLeadNotification } from "@/lib/notifications";
+import { dispatchLeadWebhook, sendCustomerAutoReplyEmail, sendEmailLeadNotification, sendMetaCapiLeadEvent } from "@/lib/notifications";
 import { applyLeadSoftCap, getLeadVisibilityQuota } from "@/lib/quota";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +35,12 @@ export async function POST(req: Request) {
     }
     const fullName = String(body.fullName ?? "").trim().slice(0, 80);
     const phone = String(body.phone ?? "").replace(/[\s.\-]/g, "");
+    const rawEmail = String(body.email ?? "").trim().toLowerCase().slice(0, 120);
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : undefined;
     const note = String(body.note ?? "").trim().slice(0, 300);
     const brandName = String(body.brandName ?? "").trim().slice(0, 80);
+    const eventId = String(body.eventId ?? "").trim().slice(0, 80) || `lead_${Date.now()}`;
+    const sourceUrl = typeof body.sourceUrl === "string" && /^https?:\/\//i.test(body.sourceUrl) ? body.sourceUrl.slice(0, 300) : undefined;
 
     if (fullName.length < 2) {
       return NextResponse.json({ error: "Vui lòng nhập họ và tên." }, { status: 400, headers: CORS });
@@ -99,6 +103,7 @@ export async function POST(req: Request) {
       siteSlug,
       fullName,
       phone,
+      email,
       note,
       consentAt: body.consentAt || new Date().toISOString(),
       ipAddress: ip,
@@ -117,20 +122,58 @@ export async function POST(req: Request) {
 
     const telegramNotification = await sendTelegramNotification(visibleLead, botToken, chatId);
 
-    // Gửi thông báo Email & Webhook bất đồng bộ (không chặn phản hồi form của khách) (C3)
+    // Gửi thông báo Email, Auto-Reply, Webhook & Meta CAPI bất đồng bộ (không chặn phản hồi form của khách)
     void (async () => {
       try {
-        const [emailInt, webhookInt] = await Promise.all([
+        const [emailInt, autoReplyInt, webhookInt, adsInt, logInt] = await Promise.all([
           getProjectIntegration(projectId, "email"),
+          getProjectIntegration(projectId, "auto_reply"),
           getProjectIntegration(projectId, "webhook"),
+          getProjectIntegration(projectId, "ads"),
+          getProjectIntegration(projectId, "delivery_log"),
         ]);
+        const newLogs: { at: string; channel: string; ok: boolean; status?: number; error?: string }[] = [];
+        const nowIso = new Date().toISOString();
+
         if (emailInt?.isActive && emailInt.config?.recipient) {
-          await sendEmailLeadNotification(visibleLead, String(emailInt.config.recipient));
+          const r = await sendEmailLeadNotification(visibleLead, String(emailInt.config.recipient));
+          newLogs.push({ at: nowIso, channel: "email", ok: r.success, error: r.error });
+        }
+        if (autoReplyInt?.isActive && visibleLead.email) {
+          const r = await sendCustomerAutoReplyEmail(visibleLead, {
+            subject: String(autoReplyInt.config?.subject || ""),
+            bodyText: String(autoReplyInt.config?.bodyText || ""),
+            giftUrl: String(autoReplyInt.config?.giftUrl || ""),
+            brandName: visibleLead.projectName,
+          });
+          newLogs.push({ at: nowIso, channel: "auto_reply", ok: r.success, error: r.error });
         }
         if (webhookInt?.isActive && webhookInt.config?.url) {
           const encSec = String(webhookInt.config.encryptedSecret || "");
           const sec = encSec ? decryptSecret(encSec) : "";
-          await dispatchLeadWebhook(visibleLead, String(webhookInt.config.url), sec, 3);
+          const r = await dispatchLeadWebhook(visibleLead, String(webhookInt.config.url), sec, 3);
+          newLogs.push({ at: nowIso, channel: "webhook", ok: r.success, status: r.status, error: r.error });
+        }
+        if (adsInt?.isActive && adsInt.config?.pixelId && adsInt.config?.encryptedToken) {
+          const accessToken = decryptSecret(String(adsInt.config.encryptedToken));
+          const r = await sendMetaCapiLeadEvent({
+            pixelId: String(adsInt.config.pixelId),
+            accessToken,
+            eventId,
+            phone: lead.phone,
+            email: lead.email,
+            ip,
+            userAgent: req.headers.get("user-agent") || undefined,
+            sourceUrl,
+            testEventCode: String(adsInt.config.testEventCode || ""),
+          });
+          newLogs.push({ at: nowIso, channel: "meta_capi", ok: r.success, status: r.status, error: r.error });
+        }
+
+        if (newLogs.length > 0 && projectId && projectId !== "proj_default") {
+          const prev = Array.isArray(logInt?.config?.recentDeliveries) ? logInt!.config.recentDeliveries : [];
+          const merged = [...newLogs, ...prev].slice(0, 20);
+          await saveProjectIntegration(projectId, "delivery_log", { recentDeliveries: merged }, true);
         }
       } catch {
         // Không làm ảnh hưởng luồng chính
@@ -178,11 +221,16 @@ export async function GET(req: Request) {
         "Thời Gian Đăng Ký",
         "Họ Và Tên",
         "Số Điện Thoại",
+        "Email",
+        "Trạng Thái",
         "Ghi Chú Nhu Cầu",
+        "Ghi Chú Sale",
+        "Hẹn Gọi Lại",
         "Dự Án / Thương Hiệu",
         "Nguồn (UTM Source)",
         "Chiến dịch (UTM Campaign)",
         "Gói quan tâm",
+        "Biến thể A/B",
       ]
         .map(csvCell)
         .join(",");
@@ -192,11 +240,16 @@ export async function GET(req: Request) {
           l.submittedAt,
           l.fullName,
           `'${l.phone}`,
+          l.email || "",
+          l.status || "new",
           l.note,
+          l.staffNote || "",
+          l.followUpAt || "",
           l.projectName,
           l.attribution?.utmSource || "",
           l.attribution?.utmCampaign || "",
           l.attribution?.selectedPackage || "",
+          l.attribution?.abVariant || "",
         ]
           .map(csvCell)
           .join(",")

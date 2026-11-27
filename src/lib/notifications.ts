@@ -71,6 +71,20 @@ export async function dispatchLeadWebhook(
     event: "lead.created",
     timestamp: new Date().toISOString(),
     lead,
+    flat: {
+      id: lead.id,
+      fullName: lead.fullName,
+      phone: lead.phone,
+      email: lead.email || "",
+      note: lead.note || "",
+      projectName: lead.projectName || "",
+      siteSlug: lead.siteSlug || "",
+      utmSource: lead.attribution?.utmSource || "",
+      utmCampaign: lead.attribution?.utmCampaign || "",
+      selectedPackage: lead.attribution?.selectedPackage || "",
+      abVariant: lead.attribution?.abVariant || "",
+      submittedAt: lead.submittedAt,
+    },
     site: {
       projectId: lead.projectId,
       projectName: lead.projectName,
@@ -106,6 +120,138 @@ export async function dispatchLeadWebhook(
     }
   }
   return { success: false, error: lastError };
+}
+
+/**
+ * Gửi email cảm ơn / tài liệu tự động cho khách vừa đăng ký trên Landing Page (Resend API).
+ */
+export async function sendCustomerAutoReplyEmail(
+  lead: LeadSubmission,
+  opts: { subject?: string; bodyText?: string; giftUrl?: string; brandName?: string }
+): Promise<{ success: boolean; error?: string }> {
+  const to = (lead.email || "").trim().toLowerCase();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return { success: false, error: "Khách không để lại email hợp lệ." };
+  }
+
+  const brand = (opts.brandName || lead.projectName || "PromptToSite").trim();
+  const subject = (opts.subject || `Cảm ơn ${lead.fullName} đã đăng ký tại ${brand}`).trim().slice(0, 140);
+  const bodyText = (
+    opts.bodyText ||
+    `Chào ${lead.fullName},\n\nChúng tôi đã nhận được thông tin đăng ký của bạn và sẽ liên hệ tư vấn trong thời gian sớm nhất.`
+  ).trim();
+  const safeGiftUrl = opts.giftUrl && /^https?:\/\//i.test(opts.giftUrl.trim()) ? opts.giftUrl.trim() : "";
+
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim() || "PromptToSite <onboarding@resend.dev>";
+
+  if (!apiKey) {
+    console.info(`[Auto-Reply Email Demo] Gửi tới ${to}: ${subject}`);
+    return { success: true };
+  }
+
+  try {
+    const paragraphs = bodyText
+      .split(/\n+/)
+      .map((p) => `<p style="margin:8px 0;color:#334155;line-height:1.6">${escapeHtml(p)}</p>`)
+      .join("");
+    const ctaHtml = safeGiftUrl
+      ? `<div style="margin:20px 0"><a href="${escapeHtml(safeGiftUrl)}" style="display:inline-block;background:#2563eb;color:#fff;padding:11px 22px;border-radius:10px;text-decoration:none;font-weight:700">Xem tài liệu / Ưu đãi ngay</a></div>`
+      : "";
+    const html = `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px">
+      <h2 style="color:#0f172a;margin:0 0 12px">${escapeHtml(brand)}</h2>
+      ${paragraphs}
+      ${ctaHtml}
+      <p style="margin-top:20px;color:#94a3b8;font-size:12px">Email này được gửi tự động từ ${escapeHtml(brand)}.</p>
+    </div>`;
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject, html }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      return { success: false, error: `Resend lỗi ${res.status}` };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Lỗi gửi auto-reply" };
+  }
+}
+
+export function normalizeVnPhoneForCapi(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, "");
+  if (digits.startsWith("0") && digits.length >= 9) return `84${digits.slice(1)}`;
+  return digits;
+}
+
+function sha256Lower(value: string): string {
+  return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+}
+
+/**
+ * Gửi sự kiện Lead server-side tới Meta Conversions API (CAPI) có chống trùng lặp bằng event_id.
+ */
+export async function sendMetaCapiLeadEvent(params: {
+  pixelId: string;
+  accessToken: string;
+  eventId: string;
+  phone?: string;
+  email?: string;
+  ip?: string;
+  userAgent?: string;
+  sourceUrl?: string;
+  testEventCode?: string;
+}): Promise<{ success: boolean; status?: number; error?: string }> {
+  const pixelId = params.pixelId.trim();
+  const token = params.accessToken.trim();
+  if (!/^\d{5,20}$/.test(pixelId) || !token) {
+    return { success: false, error: "Thiếu Pixel ID hợp lệ hoặc Meta CAPI Access Token." };
+  }
+
+  const userData: Record<string, any> = {};
+  if (params.phone) {
+    const normPhone = normalizeVnPhoneForCapi(params.phone);
+    if (normPhone) userData.ph = [sha256Lower(normPhone)];
+  }
+  if (params.email) {
+    userData.em = [sha256Lower(params.email)];
+  }
+  if (params.ip && params.ip !== "unknown") userData.client_ip_address = params.ip;
+  if (params.userAgent) userData.client_user_agent = params.userAgent;
+
+  const payload: Record<string, any> = {
+    data: [
+      {
+        event_name: "Lead",
+        event_time: Math.floor(Date.now() / 1000),
+        event_id: params.eventId,
+        action_source: "website",
+        ...(params.sourceUrl ? { event_source_url: params.sourceUrl } : {}),
+        user_data: userData,
+      },
+    ],
+    ...(params.testEventCode?.trim() ? { test_event_code: params.testEventCode.trim() } : {}),
+  };
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v20.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(token)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!res.ok) {
+      return { success: false, status: res.status, error: `Meta CAPI HTTP ${res.status}` };
+    }
+    return { success: true, status: res.status };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Lỗi kết nối Meta CAPI" };
+  }
 }
 
 /**

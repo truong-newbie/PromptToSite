@@ -1,10 +1,10 @@
 import crypto from "crypto";
 import { getPrisma } from "../db";
-import { INTEGRATIONS_FILE, StoredIntegration, loadList, serialize, writeJson } from "./shared";
+import { INTEGRATIONS_FILE, IntegrationType, StoredIntegration, loadList, serialize, writeJson } from "./shared";
 
 export async function getProjectIntegration(
   projectId: string,
-  type: "telegram" | "email" | "webhook"
+  type: IntegrationType
 ): Promise<StoredIntegration | null> {
   const prisma = getPrisma();
   if (prisma) {
@@ -44,7 +44,7 @@ export async function getProjectIntegrations(projectId: string): Promise<StoredI
 
 export async function saveProjectIntegration(
   projectId: string,
-  type: "telegram" | "email" | "webhook",
+  type: IntegrationType,
   config: Record<string, any>,
   isActive = true
 ): Promise<StoredIntegration> {

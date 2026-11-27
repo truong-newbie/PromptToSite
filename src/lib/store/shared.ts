@@ -85,10 +85,12 @@ export interface StoredToken extends ApiTokenItem {
   tokenHash: string;
 }
 
+export type IntegrationType = "telegram" | "email" | "webhook" | "auto_reply" | "ads" | "delivery_log";
+
 export interface StoredIntegration {
   id: string;
   projectId: string;
-  type: "telegram" | "email" | "webhook";
+  type: IntegrationType;
   config: Record<string, any>;
   isActive: boolean;
   updatedAt: string;

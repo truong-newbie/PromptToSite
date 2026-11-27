@@ -68,7 +68,7 @@ t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,do
 fbq('init', ${idJs});
 fbq('track', 'PageView');
 </script>`);
-    trackCalls.push("if(typeof fbq==='function'){fbq('track','Lead',info||{});}");
+    trackCalls.push("if(typeof fbq==='function'){var _eid=info&&info.event_id;fbq('track','Lead',info||{},_eid?{eventID:_eid}:undefined);}");
   }
 
   if (marketing.tiktokPixelId && TIKTOK_PIXEL_RE.test(marketing.tiktokPixelId)) {

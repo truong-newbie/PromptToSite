@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 import type { MarketingConfig } from "@/lib/marketing";
 import { MarketingSettingsSection } from "./MarketingSettingsSection";
@@ -66,6 +66,27 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
   const [maskedWebhookSecret, setMaskedWebhookSecret] = useState("");
   const [webhookActive, setWebhookActive] = useState(false);
   const [webhookMsg, setWebhookMsg] = useState<string | null>(null);
+  const [showSheetsSnippet, setShowSheetsSnippet] = useState(false);
+
+  // Email tự động gửi cho khách (Phase 02)
+  const [autoReplyActive, setAutoReplyActive] = useState(false);
+  const [autoReplySubject, setAutoReplySubject] = useState("");
+  const [autoReplyBody, setAutoReplyBody] = useState("");
+  const [autoReplyGiftUrl, setAutoReplyGiftUrl] = useState("");
+  const [autoReplyMsg, setAutoReplyMsg] = useState<string | null>(null);
+
+  // Meta Conversions API server-side (Phase 03)
+  const [capiActive, setCapiActive] = useState(false);
+  const [capiPixelId, setCapiPixelId] = useState("");
+  const [capiToken, setCapiToken] = useState("");
+  const [maskedCapiToken, setMaskedCapiToken] = useState("");
+  const [capiTestCode, setCapiTestCode] = useState("");
+  const [capiMsg, setCapiMsg] = useState<string | null>(null);
+
+  // Nhật ký gửi gần nhất
+  const [recentDeliveries, setRecentDeliveries] = useState<
+    { at: string; channel: string; ok: boolean; status?: number; error?: string }[]
+  >([]);
 
   // Tên miền riêng & Caddy On-Demand TLS (Phase 3)
   const [customDomain, setCustomDomain] = useState("");
@@ -103,9 +124,18 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
         if (d.success) {
           setEmailRecipient(d.email?.recipient || "");
           setEmailActive(Boolean(d.email?.isActive));
+          setAutoReplyActive(Boolean(d.autoReply?.isActive));
+          setAutoReplySubject(d.autoReply?.subject || "");
+          setAutoReplyBody(d.autoReply?.bodyText || "");
+          setAutoReplyGiftUrl(d.autoReply?.giftUrl || "");
           setWebhookUrl(d.webhook?.url || "");
           setMaskedWebhookSecret(d.webhook?.maskedSecret || "");
           setWebhookActive(Boolean(d.webhook?.isActive));
+          setCapiActive(Boolean(d.ads?.isActive));
+          setCapiPixelId(d.ads?.pixelId || "");
+          setMaskedCapiToken(d.ads?.maskedToken || "");
+          setCapiTestCode(d.ads?.testEventCode || "");
+          setRecentDeliveries(Array.isArray(d.recentDeliveries) ? d.recentDeliveries : []);
         }
       })
       .catch(() => {});
@@ -458,6 +488,251 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </button>
         </div>
         {webhookMsg && <p className="text-[11px] font-semibold text-emerald-600">{webhookMsg}</p>}
+
+        {/* Preset Google Sheets Apps Script */}
+        <div className="pt-2 border-t border-slate-100 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-700">Kết nối nhanh Google Sheets</span>
+            <button
+              type="button"
+              onClick={() => setShowSheetsSnippet((v) => !v)}
+              className="text-[11px] font-bold text-blue-600 hover:underline"
+            >
+              {showSheetsSnippet ? "Ẩn mã Script" : "Xem mã Apps Script"}
+            </button>
+          </div>
+          {showSheetsSnippet && (
+            <div className="space-y-1.5">
+              <pre className="rounded-xl bg-slate-900 text-slate-100 text-[10px] p-2.5 overflow-x-auto font-mono leading-relaxed">{`function doPost(e) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var d = JSON.parse(e.postData.contents).flat || {};
+  sh.appendRow([d.submittedAt, d.fullName, d.phone, d.email, d.note, d.utmSource, d.utmCampaign, d.abVariant]);
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }));
+}`}</pre>
+              <button
+                type="button"
+                onClick={() =>
+                  copy(
+                    "sheets_script",
+                    `function doPost(e) {\n  var sh = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();\n  var d = JSON.parse(e.postData.contents).flat || {};\n  sh.appendRow([d.submittedAt, d.fullName, d.phone, d.email, d.note, d.utmSource, d.utmCampaign, d.abVariant]);\n  return ContentService.createTextOutput(JSON.stringify({ ok: true }));\n}`
+                  )
+                }
+                className="btn-ghost py-1.5 text-[11px] w-full"
+              >
+                {copied === "sheets_script" ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied === "sheets_script" ? "Đã sao chép Apps Script" : "Sao chép mã Google Apps Script"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Nhật ký gửi gần nhất */}
+        {recentDeliveries.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <Label>Nhật ký gửi tự động gần nhất</Label>
+            <div className="max-h-32 overflow-y-auto space-y-1">
+              {recentDeliveries.slice(0, 8).map((d, idx) => (
+                <div key={`${d.at}-${idx}`} className="flex items-center justify-between gap-2 text-[10px] px-2 py-1 rounded-lg bg-slate-50 border border-slate-200/70">
+                  <span className="font-mono uppercase text-slate-600">{d.channel}</span>
+                  <span className={d.ok ? "text-emerald-700 font-bold" : "text-rose-600 font-bold"}>
+                    {d.ok ? `OK${d.status ? ` (${d.status})` : ""}` : d.error || "Lỗi"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Section>
+
+      {/* Email cảm ơn tự động cho khách (Phase 02) */}
+      <Section
+        icon={<Mail className="w-4 h-4 text-emerald-600" />}
+        title="Email tự động cho khách (Auto-Reply)"
+        desc="Tự động gửi email cảm ơn / link quà tặng ngay khi khách để lại email trong form."
+      >
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-700">Bật Auto-Reply Email</span>
+          <input
+            type="checkbox"
+            checked={autoReplyActive}
+            onChange={(e) => setAutoReplyActive(e.target.checked)}
+            className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+          />
+        </div>
+        <div>
+          <Label>Tiêu đề email</Label>
+          <input
+            value={autoReplySubject}
+            onChange={(e) => setAutoReplySubject(e.target.value)}
+            placeholder="Cảm ơn bạn đã đăng ký nhận ưu đãi!"
+            className="field text-xs"
+          />
+        </div>
+        <div>
+          <Label>Nội dung email</Label>
+          <textarea
+            rows={3}
+            value={autoReplyBody}
+            onChange={(e) => setAutoReplyBody(e.target.value)}
+            placeholder="Chào bạn, chúng tôi đã nhận được đăng ký và gửi kèm tài liệu bên dưới..."
+            className="field text-xs"
+          />
+        </div>
+        <div>
+          <Label>Link tài liệu / Quà tặng (tùy chọn)</Label>
+          <input
+            value={autoReplyGiftUrl}
+            onChange={(e) => setAutoReplyGiftUrl(e.target.value)}
+            placeholder="https://drive.google.com/..."
+            className="field font-mono text-xs"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await fetch("/api/integrations", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  projectId,
+                  type: "auto_reply",
+                  subject: autoReplySubject,
+                  bodyText: autoReplyBody,
+                  giftUrl: autoReplyGiftUrl,
+                  isActive: autoReplyActive,
+                }),
+              });
+              const d = await res.json();
+              setAutoReplyMsg(d.success ? "Đã lưu Email tự động." : d.error || "Lưu thất bại");
+            }}
+            className="btn-primary py-2 text-xs"
+          >
+            <Check className="w-3.5 h-3.5" /> Lưu Auto-Reply
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await fetch("/api/integrations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  projectId,
+                  type: "auto_reply",
+                  subject: autoReplySubject,
+                  bodyText: autoReplyBody,
+                  giftUrl: autoReplyGiftUrl,
+                }),
+              });
+              const d = await res.json();
+              setAutoReplyMsg(d.success ? "Đã gửi thử Auto-Reply!" : d.error || "Gửi thử thất bại");
+            }}
+            className="btn-ghost py-2 text-xs"
+          >
+            <Send className="w-3.5 h-3.5" /> Gửi thử
+          </button>
+        </div>
+        {autoReplyMsg && <p className="text-[11px] font-semibold text-emerald-600">{autoReplyMsg}</p>}
+      </Section>
+
+      {/* Meta Conversions API Server-side (Phase 03) */}
+      <Section
+        icon={<Shield className="w-4 h-4 text-blue-600" />}
+        title="Meta Conversions API (CAPI Server-side)"
+        desc="Gửi sự kiện Lead từ máy chủ kèm băm SHA-256 & chống trùng lặp event_id với Meta Pixel."
+      >
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-700">Kích hoạt Meta CAPI</span>
+          <input
+            type="checkbox"
+            checked={capiActive}
+            onChange={(e) => setCapiActive(e.target.checked)}
+            className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+          />
+        </div>
+        <div>
+          <Label>Meta Pixel ID</Label>
+          <input
+            value={capiPixelId}
+            onChange={(e) => setCapiPixelId(e.target.value)}
+            placeholder="VD: 123456789012345"
+            className="field font-mono text-xs"
+          />
+        </div>
+        <div>
+          <Label>
+            Access Token (mã hóa AES) {maskedCapiToken ? <span className="text-emerald-600 font-mono">({maskedCapiToken})</span> : null}
+          </Label>
+          <input
+            type="password"
+            value={capiToken}
+            onChange={(e) => setCapiToken(e.target.value)}
+            placeholder={maskedCapiToken ? "Nhập mới nếu muốn đổi token..." : "EAAG..."}
+            className="field font-mono text-xs"
+          />
+        </div>
+        <div>
+          <Label>Test Event Code (tùy chọn khi test trên Events Manager)</Label>
+          <input
+            value={capiTestCode}
+            onChange={(e) => setCapiTestCode(e.target.value)}
+            placeholder="VD: TEST12345"
+            className="field font-mono text-xs"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await fetch("/api/integrations", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  projectId,
+                  type: "ads",
+                  pixelId: capiPixelId,
+                  accessToken: capiToken,
+                  testEventCode: capiTestCode,
+                  isActive: capiActive,
+                }),
+              });
+              const d = await res.json();
+              if (d.success) {
+                setMaskedCapiToken(d.maskedToken || "");
+                setCapiToken("");
+                setCapiMsg("Đã lưu cấu hình Meta CAPI.");
+              } else {
+                setCapiMsg(d.error || "Lưu thất bại");
+              }
+            }}
+            className="btn-primary py-2 text-xs"
+          >
+            <Check className="w-3.5 h-3.5" /> Lưu CAPI
+          </button>
+          <button
+            type="button"
+            disabled={!capiPixelId}
+            onClick={async () => {
+              const res = await fetch("/api/integrations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  projectId,
+                  type: "ads",
+                  pixelId: capiPixelId,
+                  accessToken: capiToken,
+                  testEventCode: capiTestCode,
+                }),
+              });
+              const d = await res.json();
+              setCapiMsg(d.success ? "Đã bắn sự kiện Lead thử nghiệm tới Meta CAPI!" : d.error || "Gửi thử thất bại");
+            }}
+            className="btn-ghost py-2 text-xs disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" /> Bắn thử
+          </button>
+        </div>
+        {capiMsg && <p className="text-[11px] font-semibold text-emerald-600">{capiMsg}</p>}
       </Section>
 
       <Section
