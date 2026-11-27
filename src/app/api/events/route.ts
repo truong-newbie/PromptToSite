@@ -3,6 +3,8 @@ import crypto from "crypto";
 import { getPublished, recordAnalyticsEvent } from "@/lib/store";
 import { checkRateLimit } from "@/lib/ratelimit";
 
+export const dynamic = "force-dynamic";
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",

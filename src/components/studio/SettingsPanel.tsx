@@ -77,7 +77,10 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
       .then((d) => d.success && Array.isArray(d.tokens) && setTokens(d.tokens))
       .catch(() => {});
 
-    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+    // Chờ UUID dự án thật trước khi gọi các endpoint theo projectId để tránh lỗi 404 thoáng qua với "proj_default"
+    if (!projectId || projectId === "proj_default") return;
+
+    const qs = `?projectId=${encodeURIComponent(projectId)}`;
     fetch(`/api/integrations/telegram${qs}`)
       .then((r) => r.json())
       .then((d) => {

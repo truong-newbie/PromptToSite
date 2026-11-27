@@ -18,6 +18,8 @@ import { applyLeadSoftCap, shouldHidePlatformBadge } from "@/lib/quota";
 import { isHarnessEnabled, proxyMcpToHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
 import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
+export const dynamic = "force-dynamic";
+
 const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = { name: "PromptToSite MCP Server", version: "1.2.0" };
 

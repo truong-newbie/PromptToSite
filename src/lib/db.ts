@@ -31,5 +31,3 @@ export function getPrisma(): PrismaClient | null {
   }
   return g.__prisma;
 }
-
-export const db = getPrisma();

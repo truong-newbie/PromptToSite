@@ -4,6 +4,8 @@ import { deleteLeadById, updateLeadStatus } from "@/lib/store";
 import { LeadStatus } from "@/lib/types";
 import { applyLeadSoftCap } from "@/lib/quota";
 
+export const dynamic = "force-dynamic";
+
 const ALLOWED_STATUS: LeadStatus[] = ["new", "contacted", "closed"];
 
 export async function PATCH(
