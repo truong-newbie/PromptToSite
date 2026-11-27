@@ -5,6 +5,15 @@ const PUBLIC_PATHS = [
   "/showcase",
   "/login",
   "/pricing",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/opengraph-image",
+  "/index.md",
+  "/index.html.md",
+  "/showcase.md",
+  "/pricing.md",
   "/api/auth",
   "/api/mcp",
   "/api/events",
@@ -81,6 +90,14 @@ export async function middleware(req: NextRequest) {
     return NextResponse.rewrite(serveUrl);
   }
 
+  // 0.5 Hỗ trợ Accept: text/markdown cho AI/Agent đọc các trang công khai
+  const wantsMarkdown = req.headers.get("accept")?.toLowerCase().includes("text/markdown");
+  if (wantsMarkdown && (pathname === "/" || pathname === "/showcase" || pathname === "/pricing")) {
+    const mdUrl = req.nextUrl.clone();
+    mdUrl.pathname = pathname === "/" ? "/index.md" : `${pathname}.md`;
+    return NextResponse.rewrite(mdUrl);
+  }
+
   // 1. Cho phép các đường dẫn tĩnh & công khai
   if (
     pathname.startsWith("/_next") ||
@@ -89,7 +106,11 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/s/") ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   ) {
-    return NextResponse.next();
+    const res = NextResponse.next();
+    if (pathname === "/showcase" || pathname === "/pricing") {
+      res.headers.set("Vary", "Accept");
+    }
+    return res;
   }
 
   // 2. POST /api/leads luôn mở công khai để khách điền form từ trang xuất bản
@@ -97,10 +118,25 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // 3. Yêu cầu cookie phiên hợp lệ (kể cả Demo Mode cũng phải tạo phiên từ /login)
+  // 3. Yêu cầu cookie phiên hợp lệ cho khu vực Studio & API riêng tư
   const rawToken = req.cookies.get(SESSION_COOKIE)?.value;
-  if (await hasValidSessionCookie(rawToken)) {
+  const authed = await hasValidSessionCookie(rawToken);
+  if (authed) {
+    if (pathname === "/studio") {
+      const studioUrl = req.nextUrl.clone();
+      studioUrl.pathname = "/";
+      return NextResponse.rewrite(studioUrl);
+    }
     return NextResponse.next();
+  }
+
+  // Khách chưa đăng nhập vào trang chủ "/" sẽ thấy trang giới thiệu sản phẩm SaaS công khai (HTTP 200)
+  if (pathname === "/") {
+    const showcaseUrl = req.nextUrl.clone();
+    showcaseUrl.pathname = "/showcase";
+    const res = NextResponse.rewrite(showcaseUrl);
+    res.headers.set("Vary", "Accept");
+    return res;
   }
 
   // 4. Chặn truy cập chưa đăng nhập
