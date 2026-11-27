@@ -3,7 +3,7 @@ import { sendTelegramNotification } from "@/lib/telegram";
 import { addLead, getLeads, getProjectById, getProjectIntegration, getPublished, getSite, incrementLeadUsage } from "@/lib/store";
 import { decryptSecret } from "@/lib/crypto";
 import { getCurrentUser } from "@/lib/auth";
-import { checkRateLimit } from "@/lib/ratelimit";
+import { checkRateLimit, getTrustedClientIp } from "@/lib/ratelimit";
 import { dispatchLeadWebhook, sendEmailLeadNotification } from "@/lib/notifications";
 import { applyLeadSoftCap, getLeadVisibilityQuota } from "@/lib/quota";
 
@@ -23,9 +23,7 @@ const PHONE_RE = /^(\+84|0)\d{9,10}$/;
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim()
-      || req.headers.get("x-forwarded-for")?.split(",")[0].trim()
-      || "local";
+    const ip = getTrustedClientIp(req);
     const rl = await checkRateLimit(`leads:${ip}`, 10, 60);
     if (rl.limited) {
       return NextResponse.json({ error: "Bạn gửi quá nhanh, vui lòng thử lại sau ít phút." }, { status: 429, headers: CORS });
@@ -53,11 +51,18 @@ export async function POST(req: Request) {
       const siteRl = await checkRateLimit(`leads:site:${published.slug}:${ip}`, 30, 60);
       if (siteRl.limited) return NextResponse.json({ error: "Bạn gửi quá nhanh, vui lòng thử lại sau." }, { status: 429, headers: CORS });
     }
-    if (!published && !body.projectId) {
-      return NextResponse.json({ error: "Trang chưa được xuất bản." }, { status: 400, headers: CORS });
+    let currentSite = null;
+    if (!published) {
+      const caller = await getCurrentUser();
+      if (!caller || !body.projectId) {
+        return NextResponse.json({ error: "Trang chưa được xuất bản." }, { status: 400, headers: CORS });
+      }
+      currentSite = await getSite(body.projectId, caller.id);
+      if (!currentSite) {
+        return NextResponse.json({ error: "Không tìm thấy dự án hợp lệ." }, { status: 403, headers: CORS });
+      }
     }
-    const currentSite = !published ? await getSite(body.projectId) : null;
-    const projectId = published?.projectId || body.projectId || currentSite?.projectId || "proj_default";
+    const projectId = published?.projectId || currentSite?.projectId || "proj_default";
 
     // Tra cứu cấu hình Telegram đã mã hóa từ phía máy chủ theo projectId (A4)
     let botToken: string | undefined;
@@ -84,16 +89,11 @@ export async function POST(req: Request) {
       userAgent: req.headers.get("user-agent") || undefined,
     });
 
-    if (projectId && projectId !== "proj_default") {
-      const ownerProj = await getProjectById(projectId).catch(() => null);
-      if (ownerProj?.userId) {
-        void incrementLeadUsage(ownerProj.userId);
-      }
-    }
     let visibleLead = lead;
     if (projectId && projectId !== "proj_default") {
       const ownerProj = await getProjectById(projectId).catch(() => null);
       if (ownerProj?.userId) {
+        await incrementLeadUsage(ownerProj.userId);
         [visibleLead] = await applyLeadSoftCap(ownerProj.userId, [lead]);
       }
     }
@@ -142,9 +142,12 @@ export async function GET(req: Request) {
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get("projectId") || undefined;
-    const rawLeads = await getLeads({ projectId, userId: user.id });
-    const leads = await applyLeadSoftCap(user.id, rawLeads);
-    const leadQuota = await getLeadVisibilityQuota(user.id);
+    const allUserLeads = await getLeads({ userId: user.id });
+    const leadQuota = await getLeadVisibilityQuota(user.id, allUserLeads);
+    const rawLeads = projectId && projectId !== "all"
+      ? allUserLeads.filter((l) => l.projectId === projectId)
+      : allUserLeads;
+    const leads = await applyLeadSoftCap(user.id, rawLeads, leadQuota);
 
     if (searchParams.get("export") === "csv") {
       if (leadQuota.lockedCount > 0) {

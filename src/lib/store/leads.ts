@@ -1,7 +1,18 @@
 import crypto from "crypto";
 import { LeadStatus, LeadSubmission } from "../types";
 import { getPrisma } from "../db";
-import { LEADS_FILE, PROJECTS_FILE, StoredProject, loadList, mem, readJson, serialize, writeJson } from "./shared";
+import {
+  LEADS_FILE,
+  PROJECTS_FILE,
+  StoredProject,
+  getVietnamMonthKey,
+  getVietnamMonthStartUtc,
+  loadList,
+  mem,
+  readJson,
+  serialize,
+  writeJson,
+} from "./shared";
 
 export async function getLeads(opts?: { projectId?: string; userId?: string }): Promise<LeadSubmission[]> {
   const prisma = getPrisma();
@@ -57,23 +68,21 @@ export function addLead(
     const prisma = getPrisma();
     if (prisma) {
       const now = new Date();
-      const startUtc = new Date(now);
-      startUtc.setUTCHours(0, 0, 0, 0);
-      startUtc.setUTCDate(1);
-      const monthStart = new Date(startUtc.getTime() - 7 * 3600000);
+      const monthStart = getVietnamMonthStartUtc(now);
       let monthlySeq = 1;
       let ownerUserId: string | undefined;
       if (input.projectId) {
         const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { userId: true } });
         ownerUserId = project?.userId || undefined;
       }
-      const existingCount = await prisma.lead.count({
-        where: {
-          ...(ownerUserId ? { project: { userId: ownerUserId } } : {}),
-          createdAt: { gte: monthStart },
-        },
-      });
-      monthlySeq = existingCount + 1;
+      const seqWhere = ownerUserId
+        ? { project: { userId: ownerUserId }, createdAt: { gte: monthStart } }
+        : { projectId: input.projectId || "__none__", createdAt: { gte: monthStart } };
+      const [existingCount, maxAgg] = await Promise.all([
+        prisma.lead.count({ where: seqWhere }),
+        prisma.lead.aggregate({ where: seqWhere, _max: { monthlySeq: true } }),
+      ]);
+      monthlySeq = Math.max(existingCount, maxAgg._max.monthlySeq || 0) + 1;
       const created = await prisma.lead.create({
         data: {
           projectId: input.projectId || null,
@@ -108,6 +117,19 @@ export function addLead(
     }
 
     const leads = await getLeads();
+    const projects = await loadList<StoredProject>("projects", PROJECTS_FILE);
+    const ownerProject = input.projectId ? projects.find((p) => p.id === input.projectId) : undefined;
+    const allowedProjectIds = ownerProject?.userId
+      ? new Set(projects.filter((p) => p.userId === ownerProject.userId).map((p) => p.id))
+      : new Set(input.projectId ? [input.projectId] : []);
+    const now = new Date();
+    const currentMonth = getVietnamMonthKey(now);
+    const sameMonthOwnerLeads = leads.filter((l) => {
+      if (allowedProjectIds.size > 0 && (!l.projectId || !allowedProjectIds.has(l.projectId))) return false;
+      const created = l.createdAt ? new Date(l.createdAt) : new Date(0);
+      return getVietnamMonthKey(created) === currentMonth;
+    });
+    const maxSeq = sameMonthOwnerLeads.reduce((m, l) => Math.max(m, l.monthlySeq || 0), sameMonthOwnerLeads.length);
     const lead: LeadSubmission = {
       id: `lead_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
       projectId: input.projectId,
@@ -117,14 +139,10 @@ export function addLead(
       phone: input.phone,
       note: input.note,
       status: input.status || "new",
-      consentAt: input.consentAt || new Date().toISOString(),
+      consentAt: input.consentAt || now.toISOString(),
       submittedAt,
-      createdAt: new Date().toISOString(),
-      monthlySeq: leads.filter((l) => {
-        const created = l.createdAt ? new Date(l.createdAt) : new Date(0);
-        const month = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7);
-        return created.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7) === month;
-      }).length + 1,
+      createdAt: now.toISOString(),
+      monthlySeq: maxSeq + 1,
     };
     leads.unshift(lead);
     mem.leads = leads;

@@ -5,6 +5,23 @@
  */
 const memWindows = new Map<string, number[]>();
 
+export function getTrustedClientIp(req: Request): string {
+  if (process.env.VERCEL) {
+    const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+    if (vercelIp) return vercelIp;
+  }
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    const hops = xff.split(",").map((s) => s.trim()).filter(Boolean);
+    if (hops.length > 0) return hops[hops.length - 1];
+  }
+  return "local";
+}
+
 export async function checkRateLimit(
   key: string,
   maxRequests: number,
