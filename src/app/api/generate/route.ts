@@ -242,7 +242,14 @@ export async function POST(req: Request) {
     const provider = String(body.provider ?? "mock");
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     const explicitIndustry = body.industry as IndustryType | undefined;
-    const mode = body.mode === "patch_block" ? "patch_block" : body.mode === "ab_variant" ? "ab_variant" : "full";
+    const mode =
+      body.mode === "patch_block"
+        ? "patch_block"
+        : body.mode === "ab_variant"
+          ? "ab_variant"
+          : body.mode === "marketing_kit"
+            ? "marketing_kit"
+            : "full";
 
     let imageData: VisionImageInput | undefined;
     if (body.imageData && typeof body.imageData === "object") {
@@ -257,7 +264,7 @@ export async function POST(req: Request) {
       imageData = { mimeType, base64 };
     }
 
-    if (!prompt && !imageData && mode !== "ab_variant") {
+    if (!prompt && !imageData && mode !== "ab_variant" && mode !== "marketing_kit") {
       return NextResponse.json({ error: "Vui lòng nhập mô tả trang web hoặc đính kèm ảnh sản phẩm." }, { status: 400 });
     }
 
@@ -276,6 +283,77 @@ export async function POST(req: Request) {
         upgradeRequired = true;
         quotaFallbackReason = "Bạn đã hết lượt AI hệ thống trong tháng. Đã chuyển sang Smart Engine miễn phí.";
       }
+    }
+
+    // Chế độ sinh AI Marketing Kit 3 bài Ads gắn sẵn link UTM (Phase 02)
+    if (mode === "marketing_kit") {
+      const brand = String(body.brandName || prompt || "Thương hiệu").trim().slice(0, 80);
+      const headline = String(body.headline || "").trim().slice(0, 160);
+      const discount = String(body.discountText || "Ưu đãi giới hạn hôm nay").trim().slice(0, 140);
+      const baseUrl = String(body.siteUrl || "").trim().slice(0, 260);
+      const withUtm = (source: string) => {
+        if (!baseUrl) return `[link-trang-cua-ban]?utm_source=${source}&utm_campaign=launch`;
+        try {
+          const u = new URL(baseUrl);
+          u.searchParams.set("utm_source", source);
+          u.searchParams.set("utm_campaign", "launch");
+          return u.toString();
+        } catch {
+          return `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}utm_source=${source}&utm_campaign=launch`;
+        }
+      };
+      const fbUrl = withUtm("facebook");
+      const ttUrl = withUtm("tiktok");
+      const zaloUrl = withUtm("zalo");
+
+      const fallbackPosts = [
+        {
+          channel: "Facebook Ads",
+          utmUrl: fbUrl,
+          title: `Bài viết chuyển đổi Facebook cho ${brand}`,
+          content: `🔥 ${discount}\n\n${headline || `${brand} mang đến giải pháp tối ưu giúp bạn tiết kiệm thời gian và đạt kết quả rõ rệt.`}\n\n✅ Quy trình minh bạch, tư vấn 1:1 tận tâm\n✅ Quà tặng & ưu đãi giữ suất chỉ áp dụng trong hôm nay\n✅ Hàng trăm khách hàng đã trải nghiệm và đánh giá 5 sao\n\n👉 Đăng ký nhận tư vấn & giữ suất ưu đãi ngay tại đây:\n${fbUrl}\n\n#${brand.replace(/\s+/g, "")} #UuDaiHomNay`,
+        },
+        {
+          channel: "TikTok / Reels",
+          utmUrl: ttUrl,
+          title: "Kịch bản video ngắn 30s + Caption",
+          content: `[0-3s Hook]: Đừng vội chọn dịch vụ nếu bạn chưa xem ưu đãi này từ ${brand}!\n[4-15s Nội dung]: ${headline || `Giải pháp thực tế từ ${brand} giúp giải quyết đúng vấn đề của bạn mà không phát sinh chi phí ẩn.`}\n[16-25s Ưu đãi]: Hiện đang có ${discount}.\n[26-30s CTA]: Bấm ngay link ở bio/comment để giữ suất trước khi hết nhé!\n\n📌 Caption: ${discount} — Xem chi tiết & đăng ký tại: ${ttUrl}`,
+        },
+        {
+          channel: "Zalo OA / Tin nhắn",
+          utmUrl: zaloUrl,
+          title: "Tin nhắn gửi khách cũ / nhóm Zalo",
+          content: `Chào anh/chị, ${brand} gửi tặng riêng mình chương trình: ${discount}.\n\nAnh/chị xem nhanh bảng giá chi tiết và đăng ký giữ suất tại đây nhé (chỉ mất 30 giây):\n${zaloUrl}\n\nCần hỗ trợ thêm anh/chị nhắn lại trực tiếp trên Zalo này để bên em tư vấn ngay ạ!`,
+        },
+      ];
+
+      let posts = fallbackPosts;
+      let usedProvider = "smart-template-engine";
+      if (credentials) {
+        try {
+          const kitSys = `Bạn là Giám đốc Performance Marketing Việt Nam. Hãy viết 3 bài quảng cáo thực chiến (1: Facebook Ads chuyển đổi, 2: Kịch bản TikTok/Reels 30s + caption, 3: Tin nhắn Zalo OA). BẮT BUỘC giữ nguyên chính xác đường link UTM được cung cấp cho từng kênh. Trả về JSON dạng { "posts": [{ "channel": "...", "title": "...", "content": "..." }] }.`;
+          const kitUser = `Thương hiệu: ${brand}\nTiêu đề chính: ${headline}\nƯu đãi: ${discount}\nLink Facebook: ${fbUrl}\nLink TikTok: ${ttUrl}\nLink Zalo: ${zaloUrl}`;
+          const { raw, modelName } = await callConfiguredLlm(kitSys, kitUser, credentials);
+          const list = (raw as any)?.posts;
+          if (Array.isArray(list) && list.length >= 3) {
+            const urls = [fbUrl, ttUrl, zaloUrl];
+            posts = list.slice(0, 3).map((p: any, idx: number) => {
+              let content = String(p?.content || fallbackPosts[idx].content).trim();
+              if (!content.includes(urls[idx])) content += `\n\n👉 ${urls[idx]}`;
+              return {
+                channel: String(p?.channel || fallbackPosts[idx].channel).slice(0, 40),
+                utmUrl: urls[idx],
+                title: String(p?.title || fallbackPosts[idx].title).slice(0, 100),
+                content,
+              };
+            });
+            usedProvider = modelName;
+          }
+        } catch (err) {
+          if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
+        }
+      }
+      return NextResponse.json({ success: true, mode: "marketing_kit", provider: usedProvider, posts });
     }
 
     // Chế độ sinh gợi ý Bản B cho A/B Testing Hero (Phase 05)

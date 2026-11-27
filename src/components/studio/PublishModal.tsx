@@ -1,25 +1,79 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, ExternalLink, Loader2, QrCode, TriangleAlert, X } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, Loader2, Megaphone, QrCode, Sparkles, TriangleAlert, X } from "lucide-react";
 
 export type PublishState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "done"; url: string; updatedExisting?: boolean };
 
+interface MarketingPost {
+  channel: string;
+  utmUrl: string;
+  title: string;
+  content: string;
+}
+
 interface Props {
   state: PublishState;
+  brandName?: string;
+  headline?: string;
+  discountText?: string;
   onClose: () => void;
   onExportZip: () => void;
   onCreateNewUrl?: () => void;
 }
 
-export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Props) {
+export function PublishModal({ state, brandName, headline, discountText, onClose, onExportZip, onCreateNewUrl }: Props) {
   const [copied, setCopied] = useState(false);
+  const [copiedPostIdx, setCopiedPostIdx] = useState<number | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
   const [utmSource, setUtmSource] = useState("");
   const [utmCampaign, setUtmCampaign] = useState("");
+  const [activeTab, setActiveTab] = useState<"share" | "ads">("share");
+  const [adsLoading, setAdsLoading] = useState(false);
+  const [adsPosts, setAdsPosts] = useState<MarketingPost[]>([]);
+  const [adsError, setAdsError] = useState<string | null>(null);
+
+  const generateAdsKit = async () => {
+    if (state.status !== "done") return;
+    setAdsLoading(true);
+    setAdsError(null);
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "marketing_kit",
+          prompt: brandName || "Landing Page",
+          brandName,
+          headline,
+          discountText,
+          siteUrl: state.url,
+          provider: "auto",
+        }),
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.posts)) {
+        setAdsPosts(data.posts);
+      } else {
+        setAdsError(data.error || "Chưa tạo được bộ bài Ads.");
+      }
+    } catch {
+      setAdsError("Lỗi kết nối khi tạo bộ bài Ads.");
+    } finally {
+      setAdsLoading(false);
+    }
+  };
+
+  const copyPost = async (idx: number, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedPostIdx(idx);
+      setTimeout(() => setCopiedPostIdx(null), 1500);
+    } catch {}
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -83,7 +137,7 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative bg-white rounded-3xl p-7 max-w-md w-full shadow-float ring-1 ring-slate-200 animate-pop"
+        className="relative bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-float ring-1 ring-slate-200 animate-pop"
       >
         <button onClick={onClose} aria-label="Đóng" className="absolute top-4 right-4 w-8 h-8 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 flex items-center justify-center transition">
           <X className="w-4 h-4" />
@@ -119,6 +173,79 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
               <p className="text-sm text-slate-500 mt-1">Khách điền form trên trang này sẽ được lưu vào CRM và báo về Telegram của bạn.</p>
             </div>
 
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setActiveTab("share")}
+                className={`py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 ${
+                  activeTab === "share" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                Link &amp; Mã QR
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("ads");
+                  if (adsPosts.length === 0 && !adsLoading) void generateAdsKit();
+                }}
+                className={`py-2 rounded-lg transition inline-flex items-center justify-center gap-1.5 ${
+                  activeTab === "ads" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                AI viết 3 bài Ads
+              </button>
+            </div>
+
+            {activeTab === "ads" ? (
+              <div className="space-y-3 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-700">Bộ bài chạy Ads đã gắn sẵn link UTM</p>
+                  <button
+                    type="button"
+                    disabled={adsLoading}
+                    onClick={() => void generateAdsKit()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-bold transition disabled:opacity-50"
+                  >
+                    {adsLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                    {adsPosts.length > 0 ? "Viết lại" : "Tạo 3 bài Ads"}
+                  </button>
+                </div>
+                {adsError && <p className="text-xs font-semibold text-rose-600">{adsError}</p>}
+                {adsLoading && adsPosts.length === 0 && (
+                  <div className="py-8 text-center space-y-2">
+                    <Loader2 className="w-6 h-6 mx-auto animate-spin text-blue-600" />
+                    <p className="text-xs text-slate-500">AI đang viết bài Facebook, TikTok &amp; Zalo gắn sẵn UTM...</p>
+                  </div>
+                )}
+                {adsPosts.map((p, idx) => (
+                  <div key={idx} className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                          {p.channel}
+                        </span>
+                        <p className="text-xs font-bold text-slate-900 mt-1">{p.title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyPost(idx, p.content)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 hover:text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 flex-shrink-0"
+                      >
+                        {copiedPostIdx === idx ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedPostIdx === idx ? "Đã chép" : "Copy"}
+                      </button>
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-700 bg-white rounded-xl p-2.5 border border-slate-200/80 leading-relaxed max-h-40 overflow-y-auto">
+                      {p.content}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
             <div className="rounded-2xl bg-slate-50 ring-1 ring-slate-200 p-4 space-y-3">
               {!qrFailed && qrSrc && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -188,6 +315,8 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
               >
                 Đổi sang liên kết mới (liên kết cũ sẽ ngừng hoạt động)
               </button>
+            )}
+              </>
             )}
           </div>
         )}
