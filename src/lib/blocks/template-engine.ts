@@ -14,6 +14,7 @@ export { renderBlockDocumentHtml, renderSingleBlockHtml } from "./v2/renderer";
 export {
   applyBlockFieldEdit,
   applyLegacyKeyEdit,
+  applyThemeFont,
   toggleBlockVisibility,
   setBlockVariant,
   moveBlock,
@@ -22,6 +23,12 @@ export {
   removeBlockListItem,
   patchSingleBlockProps,
 } from "./v2/patch";
+export {
+  SHOWCASE_TEMPLATES,
+  buildDocFromTemplatePreset,
+  type TemplatePresetItem,
+  type TemplateCategory,
+} from "./templates-catalog";
 
 export interface TemplateBlockConfig {
   brandName: string;
