@@ -93,7 +93,7 @@ export function BlockOutlinePanel({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <GripVertical className="w-3.5 h-3.5 text-slate-300 flex-shrink-0 cursor-grab" />
+                <GripVertical className="hidden lg:block w-3.5 h-3.5 text-slate-300 flex-shrink-0 cursor-grab" />
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate">{meta?.label || block.type}</p>
                   <p className="text-[10px] text-slate-400 truncate">{meta?.description}</p>
@@ -105,7 +105,7 @@ export function BlockOutlinePanel({
                   type="button"
                   disabled={index === 0}
                   onClick={() => onMoveBlock(block.id, "up")}
-                  className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   title="Đẩy lên trên"
                   aria-label="Đẩy lên trên"
                 >
@@ -115,7 +115,7 @@ export function BlockOutlinePanel({
                   type="button"
                   disabled={index === doc.blocks.length - 1}
                   onClick={() => onMoveBlock(block.id, "down")}
-                  className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   title="Đẩy xuống dưới"
                   aria-label="Đẩy xuống dưới"
                 >
@@ -124,7 +124,7 @@ export function BlockOutlinePanel({
                 <button
                   type="button"
                   onClick={() => onToggleVisible(block.id)}
-                  className={`p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  className={`p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     block.visible ? "text-emerald-600 hover:bg-emerald-50" : "text-slate-400 hover:bg-slate-100"
                   }`}
                   title={block.visible ? "Ẩn khối này" : "Hiện khối này"}

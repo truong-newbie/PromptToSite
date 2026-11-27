@@ -94,6 +94,7 @@ export default function StudioPage() {
   const config = useMemo(() => extractV1FromV2(blockDoc, INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa), [blockDoc, industry]);
   const [projectId, setProjectId] = useState<string>("proj_default");
   const [siteReady, setSiteReady] = useState(false);
+  const [siteMeta, setSiteMeta] = useState<{ publishedSlug?: string; customDomain?: string; domainStatus?: string }>({});
   const [projects, setProjects] = useState<{ id: string; name: string; industry: IndustryType }[]>([]);
   const [undoStack, setUndoStack] = useState<BlockDocumentV2[]>([]);
   const [redoStack, setRedoStack] = useState<BlockDocumentV2[]>([]);
@@ -207,9 +208,14 @@ export default function StudioPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleUndo, handleRedo]);
 
-  // ---------- Nạp dữ liệu ban đầu ----------
+  // ---------- Nạp dữ liệu ban đầu & đồng bộ tab/device trên URL ----------
   useEffect(() => {
-    const urlProj = new URLSearchParams(window.location.search).get("project") || undefined;
+    const sp = new URLSearchParams(window.location.search);
+    const urlProj = sp.get("project") || undefined;
+    const urlTab = sp.get("tab") as Tab | null;
+    const urlDevice = sp.get("device") as Device | null;
+    if (urlTab && ["chat", "blocks", "crm", "analytics", "settings"].includes(urlTab)) setTab(urlTab);
+    if (urlDevice && ["desktop", "tablet", "mobile"].includes(urlDevice)) setDevice(urlDevice);
 
     fetch("/api/auth")
       .then((r) => r.json())
@@ -239,6 +245,11 @@ export default function StudioPage() {
         if (d.site) {
           knownVersion.current = d.site.version;
           if (d.site.projectId) setProjectId(d.site.projectId);
+          setSiteMeta({
+            publishedSlug: d.site.publishedSlug,
+            customDomain: d.site.customDomain,
+            domainStatus: d.site.domainStatus,
+          });
           remoteApplied.current = true; // đã khớp với máy chủ, không cần đẩy ngược lại
           loadPage(d.site.blockDoc || d.site.config, d.site.industry);
         }
@@ -249,6 +260,15 @@ export default function StudioPage() {
         setSiteReady(true);
       });
   }, [loadPage]);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    url.searchParams.set("device", device);
+    if (projectId && projectId !== "proj_default") url.searchParams.set("project", projectId);
+    window.history.replaceState({}, "", url.toString());
+  }, [tab, device, projectId]);
 
   // ---------- Đồng bộ trang đang soạn lên máy chủ (để MCP đọc được) ----------
   useEffect(() => {
@@ -508,6 +528,7 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ từ chối yêu cầu");
+      if (data.slug) setSiteMeta((prev) => ({ ...prev, publishedSlug: data.slug }));
       setPublish({ status: "done", url: data.url, updatedExisting: Boolean(data.updatedExisting) });
       confetti({ particleCount: 100, spread: 90, origin: { y: 0.4 } });
     } catch (err: any) {
@@ -515,7 +536,37 @@ export default function StudioPage() {
     }
   };
 
+  const switchProject = async (nextId: string) => {
+    if (nextId === "__manage__") {
+      window.location.href = "/projects";
+      return;
+    }
+    setProjectId(nextId);
+    const r = await fetch(`/api/site?projectId=${encodeURIComponent(nextId)}`);
+    const d = await r.json();
+    if (d.site) {
+      knownVersion.current = d.site.version;
+      setSiteMeta({
+        publishedSlug: d.site.publishedSlug,
+        customDomain: d.site.customDomain,
+        domainStatus: d.site.domainStatus,
+      });
+      remoteApplied.current = true;
+      loadPage(d.site.blockDoc || d.site.config, d.site.industry);
+      showToast(`Đã chuyển sang dự án: ${d.site.name || d.site.config.brandName}`);
+    }
+  };
+
   const brandSlug = useMemo(() => slugify(config.brandName), [config.brandName]);
+  const previewAddress = useMemo(() => {
+    if (siteMeta.customDomain && (siteMeta.domainStatus === "verified" || siteMeta.domainStatus === "active")) {
+      return siteMeta.customDomain;
+    }
+    if (siteMeta.publishedSlug) {
+      return `prompt-to-site-ruby.vercel.app/s/${siteMeta.publishedSlug}`;
+    }
+    return `Chưa xuất bản · ${brandSlug}`;
+  }, [siteMeta, brandSlug]);
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "chat", label: "Trợ lý AI", icon: <MessageSquare className="w-4 h-4" /> },
@@ -576,24 +627,10 @@ export default function StudioPage() {
           <div className="hidden md:flex items-center gap-1.5">
             <select
               value={projectId}
-              onChange={async (e) => {
-                const nextId = e.target.value;
-                if (nextId === "__manage__") {
-                  window.location.href = "/projects";
-                  return;
-                }
-                setProjectId(nextId);
-                const r = await fetch(`/api/site?projectId=${encodeURIComponent(nextId)}`);
-                const d = await r.json();
-                if (d.site) {
-                  knownVersion.current = d.site.version;
-                  remoteApplied.current = true;
-                  loadPage(d.site.blockDoc || d.site.config, d.site.industry);
-                  showToast(`Đã chuyển sang dự án: ${d.site.name || d.site.config.brandName}`);
-                }
-              }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-bold text-slate-700 border border-slate-200/80 focus:outline-none cursor-pointer max-w-[190px] truncate"
+              onChange={(e) => void switchProject(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-bold text-slate-700 border border-slate-200/80 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer max-w-[190px] truncate"
               title="Chuyển nhanh dự án"
+              aria-label="Chọn dự án"
             >
               {projects.length === 0 ? (
                 <option value={projectId}>{config.brandName}</option>
@@ -644,6 +681,26 @@ export default function StudioPage() {
                       <p className="text-[11px] text-slate-400 truncate">{currentUser.email}</p>
                     </div>
                   )}
+                  {projects.length > 0 && (
+                    <div className="md:hidden px-2 py-1.5 border-b border-slate-100">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1 px-1">Dự án hiện tại</label>
+                      <select
+                        value={projectId}
+                        onChange={(e) => {
+                          setAccountMenuOpen(false);
+                          void switchProject(e.target.value);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        aria-label="Chuyển dự án trên di động"
+                      >
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <Link
                     href="/pricing"
                     onClick={() => setAccountMenuOpen(false)}
@@ -689,15 +746,15 @@ export default function StudioPage() {
         <aside
           className={`${mobileView === "panel" ? "flex" : "hidden"} lg:flex w-full lg:w-[400px] xl:w-[430px] flex-shrink-0 flex-col bg-white border-r border-slate-200/80 min-h-0`}
         >
-          <nav className="flex gap-1 p-2 border-b border-slate-100" role="tablist">
+          <nav className="flex gap-1 p-2 border-b border-slate-100 overflow-x-auto" role="tablist" aria-label="Bảng điều khiển Studio">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 role="tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                  tab === t.id ? "bg-blue-50 text-blue-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                className={`flex-shrink-0 lg:flex-1 px-2.5 lg:px-1.5 min-h-[38px] py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  tab === t.id ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
                 {t.icon}
@@ -753,9 +810,9 @@ export default function StudioPage() {
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
               </div>
-              <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 bg-white ring-1 ring-slate-200 rounded-lg px-3 py-1.5 text-[11px] text-slate-500 font-mono">
+              <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 bg-white ring-1 ring-slate-200 rounded-lg px-3 py-1.5 text-[11px] text-slate-600 font-mono">
                 <Lock className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-                <span className="truncate">{brandSlug}.prompttosite.site</span>
+                <span className="truncate">{previewAddress}</span>
               </div>
               <span className="hidden sm:flex items-center gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide flex-shrink-0">
                 <Eye className="w-3 h-3" />
