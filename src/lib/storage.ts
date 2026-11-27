@@ -5,7 +5,7 @@ import path from "path";
 export interface UploadObjectResult {
   url: string;
   key: string;
-  provider: "r2" | "local" | "inline";
+  provider: "r2" | "vercel-blob" | "local" | "inline";
 }
 
 function hmacSha256(key: Buffer | string, data: string): Buffer {
@@ -89,8 +89,46 @@ async function putObjectR2(key: string, body: Buffer, contentType: string, cache
   };
 }
 
+export function isVercelBlobConfigured(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
+}
+
+async function putObjectVercelBlob(key: string, body: Buffer, contentType: string): Promise<UploadObjectResult> {
+  const token = process.env.BLOB_READ_WRITE_TOKEN!.trim();
+  const cleanKey = key.replace(/^\/+/, "");
+  const res = await fetch(`https://blob.vercel-storage.com/${cleanKey}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "x-api-version": "7",
+      "x-content-type": contentType,
+      "x-add-random-suffix": "0",
+      "Content-Type": contentType,
+    },
+    body: new Uint8Array(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Vercel Blob upload failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const data = (await res.json()) as { url?: string; pathname?: string };
+  if (!data.url) {
+    throw new Error("Vercel Blob không trả về URL công khai.");
+  }
+
+  return {
+    key: data.pathname || cleanKey,
+    url: data.url,
+    provider: "vercel-blob",
+  };
+}
+
 /**
- * Lưu tệp tĩnh / ảnh upload thông qua Cloudflare R2 (nếu đã cấu hình) hoặc fallback đĩa cục bộ / Data URL.
+ * Lưu tệp tĩnh / ảnh upload theo chuỗi dự phòng:
+ * Cloudflare R2 -> Vercel Blob (BLOB_READ_WRITE_TOKEN) -> Đĩa cục bộ -> Data URL base64.
  */
 export async function uploadAssetObject(
   key: string,
@@ -100,6 +138,14 @@ export async function uploadAssetObject(
 ): Promise<UploadObjectResult> {
   if (isR2Configured()) {
     return putObjectR2(key, body, contentType, options?.cacheControl);
+  }
+
+  if (isVercelBlobConfigured()) {
+    try {
+      return await putObjectVercelBlob(key, body, contentType);
+    } catch (err) {
+      console.warn("Vercel Blob upload failed, falling back:", err instanceof Error ? err.message : err);
+    }
   }
 
   const cleanKey = path.normalize(key).replace(/^(\.\.(\/|\\|$))+/, "").replace(/^[/\\]+/, "");
