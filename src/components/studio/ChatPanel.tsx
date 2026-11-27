@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Coffee, Flower2, GraduationCap, LayoutTemplate, Loader2, Shirt, Sparkles } from "lucide-react";
+import { ArrowUp, Check, Coffee, Flower2, GraduationCap, ImagePlus, LayoutTemplate, Loader2, Shirt, Sparkles, X } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 
 export interface ChatMessage {
@@ -48,27 +48,62 @@ const SUGGESTIONS = [
   },
 ];
 
+export interface ChatImageAttachment {
+  mimeType: string;
+  base64: string;
+  previewUrl: string;
+  name: string;
+}
+
 interface Props {
   messages: ChatMessage[];
   generating: boolean;
   step: number;
-  onSend: (prompt: string) => void;
+  onSend: (prompt: string, imageData?: { mimeType: string; base64: string }) => void;
   onOpenTemplates?: () => void;
 }
 
 export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates }: Props) {
   const [input, setInput] = useState("");
+  const [attachment, setAttachment] = useState<ChatImageAttachment | null>(null);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, generating, step]);
 
+  const handlePickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setAttachError(null);
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setAttachError("Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.");
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setAttachError("Ảnh tối đa 3MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      setAttachment({ mimeType: file.type, base64, previewUrl: dataUrl, name: file.name });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const submit = (value: string) => {
     const v = value.trim();
-    if (!v || generating) return;
-    onSend(v);
+    if ((!v && !attachment) || generating) return;
+    const finalPrompt = v || `Tạo Landing Page bán hàng từ ảnh sản phẩm (${attachment?.name || "ảnh đính kèm"})`;
+    onSend(finalPrompt, attachment ? { mimeType: attachment.mimeType, base64: attachment.base64 } : undefined);
     setInput("");
+    setAttachment(null);
+    setAttachError(null);
   };
 
   return (
@@ -153,7 +188,33 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
           </div>
         </div>
 
+        {attachment && (
+          <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/70 border border-blue-200">
+            <img src={attachment.previewUrl} alt={attachment.name} className="w-10 h-10 rounded-lg object-cover border border-white shadow-sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold text-slate-800 truncate">{attachment.name}</p>
+              <p className="text-[10px] text-blue-700">AI Vision sẽ đọc ảnh để dựng trang</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAttachment(null)}
+              aria-label="Xóa ảnh đính kèm"
+              className="p-1 rounded-lg text-slate-500 hover:bg-white hover:text-rose-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {attachError && <p className="text-[11px] font-semibold text-rose-600">{attachError}</p>}
+
         <div className="relative">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={handlePickImage}
+          />
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -165,17 +226,29 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
             }}
             rows={2}
             maxLength={1000}
-            placeholder="Mô tả trang web bạn muốn tạo. Ví dụ: Landing page bán sữa hạt, giảm 20%, hotline 0988123456"
-            className="field resize-none pr-14 text-[13px] leading-relaxed"
+            placeholder="Mô tả trang web hoặc đính kèm ảnh sản phẩm/tờ rơi..."
+            className="field resize-none pr-24 text-[13px] leading-relaxed"
           />
-          <button
-            onClick={() => submit(input)}
-            disabled={generating || !input.trim()}
-            aria-label="Tạo trang"
-            className="btn-primary absolute right-2 bottom-2 w-9 h-9"
-          >
-            {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" strokeWidth={2.5} />}
-          </button>
+          <div className="absolute right-2 bottom-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => fileRef.current?.click()}
+              title="Đính kèm ảnh sản phẩm / tờ rơi (AI Vision)"
+              aria-label="Đính kèm ảnh sản phẩm"
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-blue-50 hover:text-blue-600 inline-flex items-center justify-center transition disabled:opacity-50"
+            >
+              <ImagePlus className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => submit(input)}
+              disabled={generating || (!input.trim() && !attachment)}
+              aria-label="Tạo trang"
+              className="btn-primary w-9 h-9"
+            >
+              {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" strokeWidth={2.5} />}
+            </button>
+          </div>
         </div>
         <p className="text-[10px] text-slate-400 flex items-center gap-1">
           <Sparkles className="w-3 h-3" />

@@ -99,17 +99,26 @@ function llmHttpSucceeded(error: unknown): boolean {
 
 const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
 
+type VisionImageInput = { mimeType: string; base64: string };
+
+const ALLOWED_VISION_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
 async function callGeminiModel(
   model: string,
   systemPrompt: string,
   userPrompt: string,
-  apiKey: string
+  apiKey: string,
+  imageData?: VisionImageInput
 ): Promise<unknown> {
+  const parts: Record<string, any>[] = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
+  if (imageData) {
+    parts.push({ inlineData: { mimeType: imageData.mimeType, data: imageData.base64 } });
+  }
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+      contents: [{ role: "user", parts }],
       generationConfig: { responseMimeType: "application/json", temperature: 0.7, maxOutputTokens: 2048 },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -128,12 +137,13 @@ async function callGeminiModel(
 async function callGemini(
   systemPrompt: string,
   userPrompt: string,
-  apiKey: string
+  apiKey: string,
+  imageData?: VisionImageInput
 ): Promise<{ raw: unknown; modelName: string }> {
   let lastError: unknown;
   for (const model of GEMINI_MODELS) {
     try {
-      const raw = await callGeminiModel(model, systemPrompt, userPrompt, apiKey);
+      const raw = await callGeminiModel(model, systemPrompt, userPrompt, apiKey, imageData);
       return { raw, modelName: model };
     } catch (err) {
       lastError = err;
@@ -177,13 +187,14 @@ async function callOpenAI(
 async function callConfiguredLlm(
   systemPrompt: string,
   userPrompt: string,
-  credentials: NonNullable<AiCredentials>
+  credentials: NonNullable<AiCredentials>,
+  imageData?: VisionImageInput
 ): Promise<{ raw: unknown; modelName: string }> {
   if (credentials.provider === "openai") {
     return callOpenAI(systemPrompt, userPrompt, credentials.apiKey);
   }
   try {
-    return await callGemini(systemPrompt, userPrompt, credentials.apiKey);
+    return await callGemini(systemPrompt, userPrompt, credentials.apiKey, imageData);
   } catch (err) {
     const openaiKey = process.env.OPENAI_API_KEY?.trim();
     if (credentials.aiMode === "system" && !llmHttpSucceeded(err) && openaiKey) {
@@ -231,10 +242,23 @@ export async function POST(req: Request) {
     const provider = String(body.provider ?? "mock");
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     const explicitIndustry = body.industry as IndustryType | undefined;
-    const mode = body.mode === "patch_block" ? "patch_block" : "full";
+    const mode = body.mode === "patch_block" ? "patch_block" : body.mode === "ab_variant" ? "ab_variant" : "full";
 
-    if (!prompt) {
-      return NextResponse.json({ error: "Vui lòng nhập mô tả trang web." }, { status: 400 });
+    let imageData: VisionImageInput | undefined;
+    if (body.imageData && typeof body.imageData === "object") {
+      const mimeType = String(body.imageData.mimeType || "").trim().toLowerCase();
+      const base64 = String(body.imageData.base64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+      if (!ALLOWED_VISION_MIMES.has(mimeType)) {
+        return NextResponse.json({ error: "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP." }, { status: 400 });
+      }
+      if (!base64 || base64.length > 4_200_000) {
+        return NextResponse.json({ error: "Ảnh đính kèm vượt quá giới hạn 3MB." }, { status: 400 });
+      }
+      imageData = { mimeType, base64 };
+    }
+
+    if (!prompt && !imageData && mode !== "ab_variant") {
+      return NextResponse.json({ error: "Vui lòng nhập mô tả trang web hoặc đính kèm ảnh sản phẩm." }, { status: 400 });
     }
 
     const user = await getCurrentUser();
@@ -252,6 +276,55 @@ export async function POST(req: Request) {
         upgradeRequired = true;
         quotaFallbackReason = "Bạn đã hết lượt AI hệ thống trong tháng. Đã chuyển sang Smart Engine miễn phí.";
       }
+    }
+
+    // Chế độ sinh gợi ý Bản B cho A/B Testing Hero (Phase 05)
+    if (mode === "ab_variant") {
+      const brand = String(body.brandName || prompt || "Thương hiệu").trim().slice(0, 80);
+      const currentHeadline = String(body.headline || "").trim().slice(0, 140);
+      const fallbackVariants = [
+        {
+          angle: "Đánh vào kết quả nhanh",
+          headline: `${brand} — Giải Pháp Tối Ưu Giúp Bạn Thấy Kết Quả Rõ Rệt Ngay Tuần Đầu`,
+          subheadline: "Quy trình chuẩn hóa, minh bạch chi phí, đội ngũ chuyên gia đồng hành 1:1.",
+          primaryCta: "Nhận Tư Vấn Miễn Phí",
+        },
+        {
+          angle: "Khan hiếm & Ưu đãi hôm nay",
+          headline: `Ưu Đãi Độc Quyền ${brand} — Giữ Suất Giảm Giá Đặc Biệt Trong Hôm Nay`,
+          subheadline: "Số lượng suất ưu đãi có hạn. Đăng ký trước để khóa mức giá tốt nhất.",
+          primaryCta: "Giữ Suất Ưu Đãi Ngay",
+        },
+        {
+          angle: "Bằng chứng xã hội & Cam kết",
+          headline: `Hơn 1.000+ Khách Hàng Đã Tin Chọn ${brand} — Cam Kết Hài Lòng 100%`,
+          subheadline: "Đánh giá 4.9/5 từ khách hàng thực tế, hỗ trợ tư vấn chi tiết trước khi quyết định.",
+          primaryCta: "Xem Bảng Giá & Ưu Đãi",
+        },
+      ];
+
+      let variants = fallbackVariants;
+      let usedProvider = "smart-template-engine";
+      if (credentials) {
+        try {
+          const abSys = `Bạn là chuyên gia CRO Việt Nam. Hãy tạo 3 phương án Hero Bản B để chạy A/B Testing theo 3 góc tiếp cận khác nhau (Kết quả nhanh, Khan hiếm/Ưu đãi, Bằng chứng xã hội). Trả về JSON dạng { "variants": [{ "angle": "...", "headline": "...", "subheadline": "...", "primaryCta": "..." }] }.`;
+          const abUser = `Thương hiệu: ${brand}\nTiêu đề Bản A hiện tại: ${currentHeadline || "(chưa có)"}`;
+          const { raw, modelName } = await callConfiguredLlm(abSys, abUser, credentials);
+          const list = (raw as any)?.variants;
+          if (Array.isArray(list) && list.length >= 2) {
+            variants = list.slice(0, 3).map((v: any, idx: number) => ({
+              angle: String(v?.angle || fallbackVariants[idx]?.angle || `Gợi ý #${idx + 1}`).slice(0, 60),
+              headline: String(v?.headline || fallbackVariants[idx]?.headline || "").slice(0, 140),
+              subheadline: String(v?.subheadline || fallbackVariants[idx]?.subheadline || "").slice(0, 200),
+              primaryCta: String(v?.primaryCta || fallbackVariants[idx]?.primaryCta || "Đăng Ký Ngay").slice(0, 40),
+            }));
+            usedProvider = modelName;
+          }
+        } catch (err) {
+          if (credentials.isSystemKey && !llmHttpSucceeded(err)) await refundAiUsage(user.id);
+        }
+      }
+      return NextResponse.json({ success: true, mode: "ab_variant", provider: usedProvider, variants });
     }
 
     // Chế độ chỉnh sửa riêng 1 khối (Phase 2)
@@ -336,8 +409,11 @@ export async function POST(req: Request) {
       try {
         const { raw, modelName } = await callConfiguredLlm(
           CRO_SYSTEM_PROMPT,
-          `Tạo Landing Page cho yêu cầu: "${prompt}"`,
-          credentials
+          imageData
+            ? `Phân tích hình ảnh sản phẩm/tờ rơi đính kèm để rút tên thương hiệu, điểm nổi bật, bảng giá và tạo Landing Page bán hàng hoàn chỉnh. Yêu cầu bổ sung: "${prompt || "Tạo trang bán hàng chuẩn chuyển đổi theo ảnh sản phẩm"}"`
+            : `Tạo Landing Page cho yêu cầu: "${prompt}"`,
+          credentials,
+          imageData
         );
         rawObj = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
         industry = explicitIndustry && explicitIndustry in INDUSTRY_PRESETS ? explicitIndustry : detectIndustry(prompt);

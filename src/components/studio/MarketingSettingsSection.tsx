@@ -51,7 +51,39 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
   const [abHeadlineB, setAbHeadlineB] = useState(marketing?.abHeadlineB || "");
   const [abSubheadlineB, setAbSubheadlineB] = useState(marketing?.abSubheadlineB || "");
   const [abPrimaryCtaB, setAbPrimaryCtaB] = useState(marketing?.abPrimaryCtaB || "");
+  const [generatingAb, setGeneratingAb] = useState(false);
+  const [abSuggestions, setAbSuggestions] = useState<
+    { angle: string; headline: string; subheadline: string; primaryCta: string }[]
+  >([]);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleGenerateAbVariants = async () => {
+    setGeneratingAb(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "ab_variant",
+          prompt: brandName,
+          brandName,
+          headline: abHeadlineB || ogTitle || brandName,
+          provider: "auto",
+        }),
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.variants)) {
+        setAbSuggestions(data.variants);
+      } else {
+        setStatusMsg({ ok: false, text: data.error || "Không tạo được gợi ý A/B." });
+      }
+    } catch {
+      setStatusMsg({ ok: false, text: "Lỗi kết nối khi gọi AI gợi ý Bản B." });
+    } finally {
+      setGeneratingAb(false);
+    }
+  };
 
   useEffect(() => {
     setCustomSlug(marketing?.customSlug || "");
@@ -398,6 +430,37 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
             </label>
             {abTestEnabled && (
               <div className="space-y-2 pt-1">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={generatingAb}
+                    onClick={() => void handleGenerateAbVariants()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold transition disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {generatingAb ? "Đang gợi ý..." : "AI tự viết Bản B"}
+                  </button>
+                </div>
+                {abSuggestions.length > 0 && (
+                  <div className="space-y-1.5">
+                    {abSuggestions.map((s, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setAbHeadlineB(s.headline);
+                          setAbSubheadlineB(s.subheadline);
+                          setAbPrimaryCtaB(s.primaryCta);
+                        }}
+                        className="w-full text-left p-2 rounded-lg bg-white border border-indigo-200/80 hover:border-indigo-400 hover:bg-indigo-50/40 transition space-y-0.5"
+                      >
+                        <p className="text-[10px] font-extrabold text-indigo-700">{s.angle}</p>
+                        <p className="text-[11px] font-bold text-slate-900 line-clamp-2">{s.headline}</p>
+                        <p className="text-[10px] text-slate-500">CTA: {s.primaryCta}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <input
                   value={abHeadlineB}
                   onChange={(e) => setAbHeadlineB(e.target.value)}

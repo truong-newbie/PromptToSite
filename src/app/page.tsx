@@ -468,9 +468,9 @@ export default function StudioPage() {
     }
   };
 
-  const handleGenerate = async (prompt: string) => {
+  const handleGenerate = async (prompt: string, imageData?: { mimeType: string; base64: string }) => {
     setTab("chat");
-    setMessages((prev) => [...prev, { role: "user", text: prompt, time: clock() }]);
+    setMessages((prev) => [...prev, { role: "user", text: imageData ? `${prompt}\n[Đã đính kèm ảnh sản phẩm]` : prompt, time: clock() }]);
     setGenerating(true);
     setStep(0);
     const ticker = setInterval(() => setStep((s) => Math.min(s + 1, GENERATION_STEPS.length - 1)), 650);
@@ -480,7 +480,13 @@ export default function StudioPage() {
         fetch("/api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "full", prompt, provider: settings.aiProvider, apiKey: settings.apiKey }),
+          body: JSON.stringify({
+            mode: "full",
+            prompt,
+            provider: settings.aiProvider,
+            apiKey: settings.apiKey,
+            ...(imageData ? { imageData } : {}),
+          }),
         }),
         sleep(1100), // đủ thời gian để người dùng thấy các bước xử lý
       ]);
