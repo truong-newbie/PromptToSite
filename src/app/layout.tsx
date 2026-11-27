@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { SITE_ORIGIN } from "@/lib/site-origin";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -10,8 +11,15 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "PromptToSite | AI Landing Page & Web Studio",
-  description: "Nền tảng tạo và xuất bản Landing Page bán hàng chuẩn CRO tự động trong 30 giây",
+  metadataBase: new URL(SITE_ORIGIN),
+  title: "PromptToSite | Tạo Landing Page AI & CRM Chốt Đơn Trong 30 Giây",
+  description: "Nền tảng SaaS giúp tạo Landing Page bán hàng 9 khối chuẩn chuyển đổi từ câu lệnh, chỉnh sửa trực quan Click-to-Edit, thu thập Leads CRM và gắn tên miền SSL tự động.",
+  alternates: {
+    canonical: "/",
+    types: {
+      "text/markdown": "/index.md",
+    },
+  },
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
@@ -21,11 +29,26 @@ export const metadata: Metadata = {
     apple: "/icon.svg",
   },
   openGraph: {
-    title: "PromptToSite | Nền tảng AI Tạo Landing Page Trong 30 Giây",
-    description: "Biến mô tả tự nhiên thành Website bán hàng chuẩn chuyển đổi, tối ưu tỷ lệ chốt đơn và thu thập Leads CRM tự động.",
+    title: "PromptToSite | Tạo Landing Page AI & CRM Chốt Đơn Trong 30 Giây",
+    description: "Biến mô tả tự nhiên thành Website bán hàng 9 khối chuẩn chuyển đổi, tích hợp CRM Leads, Telegram/Webhook và Custom Domain SSL.",
+    url: SITE_ORIGIN,
     type: "website",
     locale: "vi_VN",
     siteName: "PromptToSite",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "PromptToSite — Nền tảng tạo Landing Page AI kèm CRM",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "PromptToSite | Tạo Landing Page AI & CRM Trong 30 Giây",
+    description: "Kho 9 khối đa biến thể, sửa trực quan Click-to-Edit, thu thập Leads CRM và xuất mã nguồn ZIP sạch.",
+    images: ["/opengraph-image"],
   },
 };
 
