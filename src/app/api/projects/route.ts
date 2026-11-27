@@ -4,6 +4,7 @@ import { assertCanCreateProject, getUsageSummary } from "@/lib/quota";
 import { createProject, deleteProject, duplicateProject, getLeads, listProjects, renameProject } from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { INDUSTRY_PRESETS } from "@/lib/blocks/template-engine";
+import { buildTemplatePayload, getIndustryTemplateBySlug } from "@/lib/templates/catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,22 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Không tìm thấy dự án nguồn để nhân bản." }, { status: 404 });
       }
       return NextResponse.json({ success: true, project: duplicated });
+    }
+
+    if (typeof body.templateSlug === "string" && body.templateSlug.trim()) {
+      const tpl = getIndustryTemplateBySlug(body.templateSlug.trim());
+      if (!tpl) {
+        return NextResponse.json({ error: "Không tìm thấy mẫu giao diện yêu cầu." }, { status: 404 });
+      }
+      const { config, blockDocument } = buildTemplatePayload(tpl);
+      const created = await createProject({
+        userId: user.id,
+        name: String(body.name || config.brandName || tpl.title).trim(),
+        industry: tpl.industry,
+        config,
+        blockDoc: blockDocument,
+      });
+      return NextResponse.json({ success: true, project: created });
     }
 
     const industry: IndustryType = body.industry in INDUSTRY_PRESETS ? body.industry : "spa";

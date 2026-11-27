@@ -2,6 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { PageActionsBar } from "@/components/PageActionsBar";
+import { TemplateGalleryClient } from "@/components/showcase/TemplateGalleryClient";
+import { INDUSTRY_TEMPLATES, buildTemplatePayload } from "@/lib/templates/catalog";
 import { SITE_ORIGIN, getShowcaseMarkdown } from "@/lib/site-origin";
 import {
   ArrowRight,
@@ -48,6 +50,21 @@ const JSON_LD = [
 
 export default function ShowcasePage() {
   const markdownText = getShowcaseMarkdown(SITE_ORIGIN);
+  const templateCards = INDUSTRY_TEMPLATES.map((t) => {
+    const { config, html } = buildTemplatePayload(t);
+    return {
+      slug: t.slug,
+      title: t.title,
+      category: t.category,
+      tagline: t.tagline,
+      badge: t.badge,
+      highlightMetrics: t.highlightMetrics,
+      primaryColor: config.primaryColorHex,
+      accentColor: config.accentColorHex,
+      heroImage: config.heroImage,
+      previewHtml: html,
+    };
+  });
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans antialiased overflow-x-hidden selection:bg-blue-600 selection:text-white">
@@ -80,6 +97,9 @@ export default function ShowcasePage() {
           </Link>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-semibold text-slate-600 whitespace-nowrap" aria-label="Điều hướng chính">
+            <a href="#templates" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1 py-1">
+              Kho mẫu
+            </a>
             <a href="#features" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1 py-1">
               Tính năng
             </a>
@@ -241,6 +261,9 @@ export default function ShowcasePage() {
             </div>
           </div>
         </section>
+
+        {/* ============================ KHO TEMPLATE 6 NGÀNH ============================ */}
+        <TemplateGalleryClient templates={templateCards} />
 
         {/* ============================ FEATURES SECTION ============================ */}
         <section id="features" className="py-16 sm:py-20 bg-white border-y border-slate-200/80">
