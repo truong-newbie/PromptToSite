@@ -42,6 +42,7 @@ export {
   getProjectById,
   ensureDefaultProject,
   createProject,
+  duplicateProject,
   renameProject,
   deleteProject,
   listProjectVersions,
@@ -87,3 +88,5 @@ export {
   getAnalyticsSummary,
   logModerationFlag,
 } from "./store/analytics";
+
+export { getAdminOverview, type AdminOverviewData } from "./store/admin";
