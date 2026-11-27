@@ -302,6 +302,8 @@ export interface GenerateOptions {
   hidePlatformBadge?: boolean;
   /** URL chính thức của trang xuất bản cho thẻ og:url & canonical. */
   canonicalUrl?: string;
+  /** Tắt script Ads Pixel khi xem trước trong Studio để không làm nhiễu số liệu quảng cáo. */
+  disablePixels?: boolean;
 }
 
 export function generateLandingPageHtml(
@@ -317,5 +319,6 @@ export function generateLandingPageHtml(
     privacyUrl: options?.privacyUrl,
     hidePlatformBadge: options?.hidePlatformBadge,
     canonicalUrl: options?.canonicalUrl,
+    disablePixels: options?.disablePixels,
   });
 }

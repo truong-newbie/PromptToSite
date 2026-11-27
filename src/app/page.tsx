@@ -105,7 +105,7 @@ export default function StudioPage() {
   const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
   // HTML nạp vào iframe. Chỉ đổi khi tạo/tải trang mới hoặc đổi bố cục, nên sửa text trực tiếp không làm iframe tải lại.
   const [previewHtml, setPreviewHtml] = useState<string>(() =>
-    generateLandingPageHtml(migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"))
+    generateLandingPageHtml(migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"), { disablePixels: true })
   );
 
   const [generating, setGenerating] = useState(false);
@@ -147,7 +147,7 @@ export default function StudioPage() {
     const nextDoc = isBlockDocumentV2(cfgOrDoc) ? cfgOrDoc : migrateConfigV1ToV2(cfgOrDoc, ind);
     setBlockDoc(nextDoc);
     setIndustry(ind);
-    setPreviewHtml(html ?? generateLandingPageHtml(nextDoc));
+    setPreviewHtml(html ?? generateLandingPageHtml(nextDoc, { disablePixels: true }));
     setIsEditMode(false);
   }, []);
 
@@ -157,7 +157,7 @@ export default function StudioPage() {
       setUndoStack((u) => [...u.slice(-49), prev]);
       setRedoStack([]);
       if (reloadIframe) {
-        setPreviewHtml(generateLandingPageHtml(next));
+        setPreviewHtml(generateLandingPageHtml(next, { disablePixels: true }));
       }
       return next;
     });
@@ -169,7 +169,7 @@ export default function StudioPage() {
       const previous = u[u.length - 1];
       setBlockDoc((cur) => {
         setRedoStack((r) => [...r, cur]);
-        setPreviewHtml(generateLandingPageHtml(previous));
+        setPreviewHtml(generateLandingPageHtml(previous, { disablePixels: true }));
         return previous;
       });
       setIsEditMode(false);
@@ -184,7 +184,7 @@ export default function StudioPage() {
       const nextDoc = r[r.length - 1];
       setBlockDoc((cur) => {
         setUndoStack((u) => [...u, cur]);
-        setPreviewHtml(generateLandingPageHtml(nextDoc));
+        setPreviewHtml(generateLandingPageHtml(nextDoc, { disablePixels: true }));
         return nextDoc;
       });
       setIsEditMode(false);

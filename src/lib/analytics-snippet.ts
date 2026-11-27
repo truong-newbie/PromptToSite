@@ -29,7 +29,7 @@ export function buildPublishedCspForHtml(html: string): string {
   }
   if (hasTiktok) {
     scriptExtra.push("https://analytics.tiktok.com");
-    connectExtra.push("https://analytics.tiktok.com");
+    connectExtra.push("https://analytics.tiktok.com", "https://analytics-ipv6.tiktokw.us", "https://*.tiktokw.us");
   }
   if (hasGa4) {
     scriptExtra.push("https://www.googletagmanager.com");

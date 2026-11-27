@@ -9,6 +9,7 @@ export interface RenderV2Options {
   privacyUrl?: string;
   hidePlatformBadge?: boolean;
   canonicalUrl?: string;
+  disablePixels?: boolean;
 }
 
 export function escapeHtmlV2(value: unknown): string {
@@ -176,7 +177,7 @@ export function renderBlockDocumentHtml(doc: BlockDocumentV2, options?: RenderV2
   const ogDescription = marketing?.ogDescription || description;
   const ogImage = marketing?.ogImage || (typeof hero?.props?.heroImage === "string" ? hero.props.heroImage : "");
   const ogUrl = options?.canonicalUrl || "";
-  const pixelSnippet = !isEdit && marketing ? buildPixelSnippet(marketing) : "";
+  const pixelSnippet = !isEdit && !options?.disablePixels && marketing ? buildPixelSnippet(marketing) : "";
 
   return renderTemplateString(SHELL_TEMPLATE, {
     meta: { title, description, hotline, ogTitle, ogDescription, ogImage, ogUrl },

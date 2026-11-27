@@ -319,7 +319,7 @@ export async function POST(req: Request) {
         industry,
         config,
         blockDoc: nextDoc,
-        html: generateLandingPageHtml(nextDoc),
+        html: generateLandingPageHtml(nextDoc, { disablePixels: true }),
       });
     }
 
@@ -394,7 +394,7 @@ export async function POST(req: Request) {
       industry,
       config,
       blockDoc,
-      html: generateLandingPageHtml(blockDoc),
+      html: generateLandingPageHtml(blockDoc, { disablePixels: true }),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Lỗi tạo trang bằng AI" }, { status: 500 });
