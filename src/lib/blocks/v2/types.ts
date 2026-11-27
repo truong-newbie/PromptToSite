@@ -1,3 +1,5 @@
+import type { MarketingConfig } from "../../marketing";
+
 export type BlockType =
   | "navbar"
   | "hero"
@@ -29,6 +31,7 @@ export interface BlockDocumentV2 {
   schemaVersion: 2;
   theme: BlockTheme;
   blocks: BlockItem[];
+  marketing?: MarketingConfig;
 }
 
 export const BLOCK_CATALOG: Record<

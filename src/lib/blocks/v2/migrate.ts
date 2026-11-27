@@ -1,5 +1,6 @@
 import { IndustryType } from "../../types";
 import type { TemplateBlockConfig } from "../template-engine";
+import { normalizeMarketingConfig } from "../../marketing";
 import { BLOCK_CATALOG, BlockDocumentV2, BlockItem, BlockType } from "./types";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -325,9 +326,12 @@ export function normalizeBlockDocument(
     }
   }
 
+  const marketing = normalizeMarketingConfig((raw as any).marketing);
+
   return {
     schemaVersion: 2,
     theme,
     blocks: normalizedBlocks,
+    ...(marketing ? { marketing } : {}),
   };
 }

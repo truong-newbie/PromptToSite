@@ -64,6 +64,7 @@ export {
   getPublished,
   getPublishedByCustomDomain,
   resolvePublishSlug,
+  isSlugTakenByAnotherProject,
   deletePublished,
 } from "./store/sites";
 

@@ -7,7 +7,7 @@ import {
   normalizeBlockDocument,
   normalizeConfig,
 } from "@/lib/blocks/template-engine";
-import { deletePublished, getSite, logModerationFlag, resolvePublishSlug, savePublished } from "@/lib/store";
+import { deletePublished, getSite, isSlugTakenByAnotherProject, logModerationFlag, resolvePublishSlug, savePublished } from "@/lib/store";
 import { hasDatabaseUrl } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { shouldHidePlatformBadge } from "@/lib/quota";
@@ -59,12 +59,27 @@ export async function POST(req: Request) {
       );
     }
 
-    const resolved = resolvePublishSlug(currentSite?.publishedSlug, body.createNewUrl === true);
+    const requestedCustomSlug =
+      typeof body.customSlug === "string" ? body.customSlug : blockDoc.marketing?.customSlug;
+    let resolved: { slug: string; updatedExisting: boolean };
+    try {
+      resolved = resolvePublishSlug(currentSite?.publishedSlug, body.createNewUrl === true, requestedCustomSlug);
+    } catch (slugErr: any) {
+      return NextResponse.json({ error: slugErr?.message || "Đường dẫn tùy chỉnh không hợp lệ." }, { status: 400 });
+    }
     const slug = resolved.slug;
     const updatedExisting = resolved.updatedExisting;
-    if (body.createNewUrl === true && currentSite?.publishedSlug && currentSite.publishedSlug !== slug) {
+    if (await isSlugTakenByAnotherProject(slug, projectId)) {
+      return NextResponse.json(
+        { error: `Đường dẫn "/s/${slug}" đã được dự án khác sử dụng. Vui lòng chọn tên khác.` },
+        { status: 409 }
+      );
+    }
+    if ((body.createNewUrl === true || requestedCustomSlug) && currentSite?.publishedSlug && currentSite.publishedSlug !== slug) {
       await deletePublished(currentSite.publishedSlug, body.projectId);
     }
+    const origin = (process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(req.url).origin).replace(/\/$/, "");
+    const canonicalUrl = `${origin}/s/${slug}`;
     const leadEndpoint = `/api/leads?site=${slug}`;
     const privacyUrl = `/s/${slug}/chinh-sach`;
     const hidePlatformBadge = await shouldHidePlatformBadge(user.id);
@@ -87,7 +102,7 @@ export async function POST(req: Request) {
     }
 
     if (!html) {
-      html = generateLandingPageHtml(blockDoc, { leadEndpoint, privacyUrl, hidePlatformBadge });
+      html = generateLandingPageHtml(blockDoc, { leadEndpoint, privacyUrl, hidePlatformBadge, canonicalUrl });
       if (isR2Configured()) {
         const uploaded = await uploadAssetObject(
           `sites/${slug}/index.html`,
@@ -108,7 +123,6 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     });
 
-    const origin = new URL(req.url).origin;
     return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}`, staticUrl, updatedExisting });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Xuất bản thất bại" }, { status: 500 });

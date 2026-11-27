@@ -300,6 +300,8 @@ export interface GenerateOptions {
   privacyUrl?: string;
   /** Ẩn huy hiệu nền tảng cho gói trả phí (Pro / Agency). */
   hidePlatformBadge?: boolean;
+  /** URL chính thức của trang xuất bản cho thẻ og:url & canonical. */
+  canonicalUrl?: string;
 }
 
 export function generateLandingPageHtml(
@@ -314,5 +316,6 @@ export function generateLandingPageHtml(
     leadEndpoint: options?.leadEndpoint,
     privacyUrl: options?.privacyUrl,
     hidePlatformBadge: options?.hidePlatformBadge,
+    canonicalUrl: options?.canonicalUrl,
   });
 }

@@ -13,12 +13,23 @@ import {
   writeJson,
 } from "./shared";
 import { listProjects } from "./projects";
+import { isValidPublishSlug, slugifyCustomSlug } from "../marketing";
 
-const SLUG_RE = /^[a-f0-9]{8}$/;
 export const newSlug = () => crypto.randomBytes(4).toString("hex");
 
-export function resolvePublishSlug(currentSlug: string | undefined, createNewUrl: boolean): { slug: string; updatedExisting: boolean } {
-  if (!createNewUrl && currentSlug && SLUG_RE.test(currentSlug)) {
+export function resolvePublishSlug(
+  currentSlug: string | undefined,
+  createNewUrl: boolean,
+  requestedCustomSlug?: string
+): { slug: string; updatedExisting: boolean } {
+  const cleanedCustom = requestedCustomSlug ? slugifyCustomSlug(requestedCustomSlug) : "";
+  if (cleanedCustom) {
+    if (!isValidPublishSlug(cleanedCustom)) {
+      throw new Error("Đường dẫn tùy chỉnh không hợp lệ (3–48 ký tự chữ thường, số, dấu gạch ngang, không trùng đường dẫn hệ thống).");
+    }
+    return { slug: cleanedCustom, updatedExisting: currentSlug === cleanedCustom };
+  }
+  if (!createNewUrl && currentSlug && isValidPublishSlug(currentSlug)) {
     return { slug: currentSlug, updatedExisting: true };
   }
   return { slug: newSlug(), updatedExisting: false };
@@ -56,6 +67,16 @@ export async function savePublished(site: PublishedSite): Promise<void> {
   }
 }
 
+export async function isSlugTakenByAnotherProject(slug: string, projectId?: string): Promise<boolean> {
+  const prisma = getPrisma();
+  if (prisma) {
+    const existing = await prisma.publishedSite.findUnique({ where: { slug }, select: { projectId: true } });
+    return Boolean(existing && existing.projectId && existing.projectId !== projectId);
+  }
+  const existingMem = mem.published.get(slug) || (await readJson<PublishedSite>(path.join(SITES_DIR, `${slug}.json`)));
+  return Boolean(existingMem && existingMem.projectId && existingMem.projectId !== projectId);
+}
+
 export async function deletePublished(slug: string, projectId?: string): Promise<void> {
   mem.published.delete(slug);
   await fs.unlink(path.join(SITES_DIR, `${slug}.json`)).catch(() => {});
@@ -68,7 +89,7 @@ export async function deletePublished(slug: string, projectId?: string): Promise
 }
 
 export async function getPublished(slug: string): Promise<PublishedSite | null> {
-  if (!SLUG_RE.test(slug)) return null;
+  if (!isValidPublishSlug(slug)) return null;
   const prisma = getPrisma();
   if (prisma) {
     const r = await prisma.publishedSite.findUnique({ where: { slug } });

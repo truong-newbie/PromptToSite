@@ -1,11 +1,14 @@
 import { BLOCK_TEMPLATES, SHELL_TEMPLATE } from "./template-bundle";
 import { BlockDocumentV2, BlockItem } from "./types";
+import { buildPixelSnippet } from "../../analytics-snippet";
+import { normalizeMarketingConfig } from "../../marketing";
 
 export interface RenderV2Options {
   editMode?: boolean;
   leadEndpoint?: string;
   privacyUrl?: string;
   hidePlatformBadge?: boolean;
+  canonicalUrl?: string;
 }
 
 export function escapeHtmlV2(value: unknown): string {
@@ -168,18 +171,35 @@ export function renderBlockDocumentHtml(doc: BlockDocumentV2, options?: RenderV2
 
   const isEdit = Boolean(options?.editMode);
   const leadEndpoint = options?.leadEndpoint || "/api/leads";
+  const marketing = normalizeMarketingConfig(doc.marketing);
+  const ogTitle = marketing?.ogTitle || title;
+  const ogDescription = marketing?.ogDescription || description;
+  const ogImage = marketing?.ogImage || (typeof hero?.props?.heroImage === "string" ? hero.props.heroImage : "");
+  const ogUrl = options?.canonicalUrl || "";
+  const pixelSnippet = !isEdit && marketing ? buildPixelSnippet(marketing) : "";
 
   return renderTemplateString(SHELL_TEMPLATE, {
-    meta: { title, description, hotline },
+    meta: { title, description, hotline, ogTitle, ogDescription, ogImage, ogUrl },
     theme: {
       brandName,
       primaryColorHex: doc.theme.primaryColorHex || "#1d4ed8",
       accentColorHex: doc.theme.accentColorHex || "#0284c7",
     },
+    marketing: {
+      hasZalo: Boolean(marketing?.zaloUrl),
+      zaloUrl: marketing?.zaloUrl || "",
+      hasMessenger: Boolean(marketing?.messengerUrl),
+      messengerUrl: marketing?.messengerUrl || "",
+      hasAnyChat: Boolean(marketing?.zaloUrl || marketing?.messengerUrl),
+      countdownEnabled: Boolean(marketing?.countdownEnabled && marketing?.countdownEndAt),
+      countdownLabel: marketing?.countdownLabel || "Ưu đãi kết thúc sau",
+      countdownEndAt: marketing?.countdownEndAt || "",
+    },
     runtime: {
       bodyEditClass: isEdit ? "edit-mode-active" : "",
       leadEndpointJs: jsLiteral(leadEndpoint),
       brandNameJs: jsLiteral(brandName),
+      pixelSnippet,
     },
     blocksHtml,
   });
