@@ -19,7 +19,7 @@
             <span class="text-sm text-slate-400 line-through editable-text" data-block-id="{{block.id}}" data-field="items.{{@index}}.originalPrice" data-key="price-orig-{{@index}}" contenteditable="{{runtime.ce}}">{{item.originalPrice}}</span>
           </div>
         </div>
-        <a href="#orderSection" class="w-full py-3 rounded-xl text-sm font-bold text-center transition {{#if item.badge}}btn-brand shadow-lg hover:shadow-xl hover:brightness-110{{else}}bg-slate-100 text-slate-800 hover:bg-slate-200{{/if}}">Đăng Ký Gói Này</a>
+        <a href="#orderSection" data-p2s-select-package="{{item.name}} ({{item.price}})" class="w-full py-3 rounded-xl text-sm font-bold text-center transition {{#if item.badge}}btn-brand shadow-lg hover:shadow-xl hover:brightness-110{{else}}bg-slate-100 text-slate-800 hover:bg-slate-200{{/if}}">Đăng Ký Gói Này</a>
       </div>
       {{/each}}
     </div>

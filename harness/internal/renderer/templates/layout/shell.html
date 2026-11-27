@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{meta.title}}</title>
   <meta name="description" content="{{meta.description}}">
+  {{#if meta.ogUrl}}<link rel="canonical" href="{{url:meta.ogUrl}}">{{/if}}
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{meta.ogTitle}}">
+  <meta property="og:description" content="{{meta.ogDescription}}">
+  {{#if meta.ogImage}}<meta property="og:image" content="{{url:meta.ogImage}}">{{/if}}
+  {{#if meta.ogUrl}}<meta property="og:url" content="{{url:meta.ogUrl}}">{{/if}}
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{meta.ogTitle}}">
+  <meta name="twitter:description" content="{{meta.ogDescription}}">
+  {{#if meta.ogImage}}<meta name="twitter:image" content="{{url:meta.ogImage}}">{{/if}}
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,6 +49,13 @@
 </head>
 <body class="antialiased pb-16 md:pb-0 {{runtime.bodyEditClass}}">
 
+  {{#if marketing.countdownEnabled}}
+  <div id="p2sCountdownBar" data-end-at="{{marketing.countdownEndAt}}" class="bg-slate-900 text-white text-xs py-2 px-4 text-center flex flex-wrap items-center justify-center gap-2 border-b border-slate-800">
+    <span class="font-semibold text-amber-300">{{marketing.countdownLabel}}</span>
+    <span id="p2sCountdownTimer" class="font-mono font-bold tracking-wider bg-white/10 px-2.5 py-0.5 rounded-md">--:--:--</span>
+  </div>
+  {{/if}}
+
   <div class="edit-mode-badge fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-full shadow-xl items-center gap-2 whitespace-nowrap">
     <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
     <span>Chế độ Sửa Nhanh: bấm vào văn bản hoặc ảnh để chỉnh trực tiếp</span>
@@ -46,9 +63,30 @@
 
 {{{blocksHtml}}}
 
-  <div class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/90 backdrop-blur-xl border-t border-slate-200 p-3 flex gap-2">
-    <a href="tel:{{tel:meta.hotline}}" class="flex-1 py-3 rounded-xl bg-slate-100 text-slate-800 text-sm font-bold text-center">📞 Gọi ngay</a>
-    <a href="#orderSection" class="flex-[1.4] py-3 rounded-xl btn-brand text-sm font-bold text-center shadow-lg">Đăng ký tư vấn</a>
+  {{#if marketing.hasAnyChat}}
+  <div class="hidden md:flex fixed bottom-6 right-6 z-40 flex-col gap-2.5 items-end">
+    {{#if marketing.hasZalo}}
+    <a href="{{url:marketing.zaloUrl}}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0068FF] hover:brightness-110 text-white text-xs font-bold shadow-lg transition">
+      <span>Chat Zalo</span>
+    </a>
+    {{/if}}
+    {{#if marketing.hasMessenger}}
+    <a href="{{url:marketing.messengerUrl}}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#00B2FF] to-[#006AFF] hover:brightness-110 text-white text-xs font-bold shadow-lg transition">
+      <span>Messenger</span>
+    </a>
+    {{/if}}
+  </div>
+  {{/if}}
+
+  <div class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200 p-2.5 flex gap-2">
+    <a href="tel:{{tel:meta.hotline}}" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold text-center flex items-center justify-center">Gọi ngay</a>
+    {{#if marketing.hasZalo}}
+    <a href="{{url:marketing.zaloUrl}}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2.5 rounded-xl bg-[#0068FF] text-white text-xs font-bold text-center flex items-center justify-center">Zalo</a>
+    {{/if}}
+    {{#if marketing.hasMessenger}}
+    <a href="{{url:marketing.messengerUrl}}" target="_blank" rel="noopener noreferrer" class="px-3 py-2.5 rounded-xl bg-[#0084FF] text-white text-xs font-bold text-center flex items-center justify-center">Chat</a>
+    {{/if}}
+    <a href="#orderSection" class="flex-[1.3] py-2.5 rounded-xl btn-brand text-xs font-bold text-center shadow-lg flex items-center justify-center">Đăng ký</a>
   </div>
 
   <script>
@@ -56,6 +94,65 @@
       var LEAD_ENDPOINT = {{{runtime.leadEndpointJs}}};
       var BRAND = {{{runtime.brandNameJs}}};
       var inStudio = window.parent !== window;
+      var selectedPackage = '';
+
+      // 1. Đếm ngược ưu đãi
+      var cdBar = document.getElementById('p2sCountdownBar');
+      var cdTimer = document.getElementById('p2sCountdownTimer');
+      if (cdBar && cdTimer) {
+        var endMs = new Date(cdBar.getAttribute('data-end-at') || '').getTime();
+        var tickCountdown = function () {
+          var diff = endMs - Date.now();
+          if (!endMs || diff <= 0) { cdBar.style.display = 'none'; return; }
+          var d = Math.floor(diff / 86400000);
+          var h = Math.floor((diff % 86400000) / 3600000);
+          var m = Math.floor((diff % 3600000) / 60000);
+          var s = Math.floor((diff % 60000) / 1000);
+          var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+          cdTimer.textContent = (d > 0 ? d + ' ngày ' : '') + pad(h) + ':' + pad(m) + ':' + pad(s);
+        };
+        tickCountdown();
+        setInterval(tickCountdown, 1000);
+      }
+
+      // 2. Bắt UTM & Referrer lưu vào sessionStorage
+      var utmKey = 'p2s_utm_' + window.location.pathname;
+      var attribution = {};
+      try {
+        var savedUtm = sessionStorage.getItem(utmKey);
+        if (savedUtm) attribution = JSON.parse(savedUtm) || {};
+        var sp = new URLSearchParams(window.location.search);
+        var fields = [['utm_source','utmSource'],['utm_medium','utmMedium'],['utm_campaign','utmCampaign'],['utm_content','utmContent'],['utm_term','utmTerm']];
+        var changed = false;
+        fields.forEach(function (pair) {
+          var v = sp.get(pair[0]);
+          if (v) { attribution[pair[1]] = v.slice(0, 100); changed = true; }
+        });
+        if (!attribution.referrer && document.referrer) {
+          attribution.referrer = document.referrer.slice(0, 200);
+          changed = true;
+        }
+        if (changed) sessionStorage.setItem(utmKey, JSON.stringify(attribution));
+      } catch (e) {}
+
+      // 3. Chọn gói từ Bảng giá -> cuộn xuống Form & điền sẵn
+      document.querySelectorAll('[data-p2s-select-package]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+          if (document.body.classList.contains('edit-mode-active')) return;
+          var pkg = btn.getAttribute('data-p2s-select-package') || '';
+          if (!pkg) return;
+          selectedPackage = pkg.slice(0, 100);
+          var sec = document.getElementById('orderSection');
+          if (sec) { e.preventDefault(); sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+          var noteInput = document.querySelector('#leadCaptureForm [name="note"]');
+          if (noteInput) {
+            var cur = String(noteInput.value || '').replace(/^Quan tâm gói:[^\n]*(\n|$)/, '').trim();
+            noteInput.value = 'Quan tâm gói: ' + selectedPackage + (cur ? '\n' + cur : '');
+          }
+          var nameInput = document.querySelector('#leadCaptureForm [name="fullName"]');
+          if (nameInput) setTimeout(function () { nameInput.focus(); }, 300);
+        });
+      });
 
       var form = document.getElementById('leadCaptureForm');
       var successMsg = document.getElementById('successMsg');
@@ -76,15 +173,23 @@
           if (!/^(\+84|0)\d{9,10}$/.test(phone)) return showError('Số điện thoại chưa đúng (VD: 0988123456).');
           if (consentEl && !consentEl.checked) return showError('Vui lòng đồng ý với Chính sách bảo mật dữ liệu cá nhân.');
 
-          function done() { form.classList.add('hidden'); if (successMsg) successMsg.classList.remove('hidden'); }
+          function done() {
+            form.classList.add('hidden');
+            if (successMsg) successMsg.classList.remove('hidden');
+            if (!inStudio && typeof window.__p2sTrackLead === 'function') {
+              window.__p2sTrackLead({ content_name: selectedPackage || BRAND });
+            }
+          }
           if (fd.get('website')) return done();
 
+          var leadAttr = Object.assign({}, attribution, selectedPackage ? { selectedPackage: selectedPackage } : {});
           var lead = {
             fullName: fullName,
             phone: phone,
             note: String(fd.get('note') || '').trim(),
             brandName: BRAND,
-            consentAt: new Date().toISOString()
+            consentAt: new Date().toISOString(),
+            attribution: Object.keys(leadAttr).length ? leadAttr : undefined
           };
           if (submitBtn) {
             submitBtn.disabled = true;
@@ -184,5 +289,6 @@
       });
     })();
   </script>
+  {{{runtime.pixelSnippet}}}
 </body>
 </html>

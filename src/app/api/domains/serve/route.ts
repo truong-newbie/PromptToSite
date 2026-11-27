@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { getPublishedByCustomDomain } from "@/lib/store";
-import { injectAnalyticsSnippet, PUBLISHED_CSP_HEADER } from "@/lib/analytics-snippet";
+import { buildPublishedCspForHtml, injectAnalyticsSnippet } from "@/lib/analytics-snippet";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +19,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  return new Response(injectAnalyticsSnippet(site.html, site.slug), {
+  const htmlWithAnalytics = injectAnalyticsSnippet(site.html, site.slug);
+  return new Response(htmlWithAnalytics, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": PUBLISHED_CSP_HEADER,
+      "Content-Security-Policy": buildPublishedCspForHtml(htmlWithAnalytics),
       "Cache-Control": "no-store",
     },
   });

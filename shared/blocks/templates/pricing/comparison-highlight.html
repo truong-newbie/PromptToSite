@@ -22,7 +22,7 @@
             <span class="text-2xl font-extrabold text-slate-900 block editable-text" data-block-id="{{block.id}}" data-field="items.{{@index}}.price" data-key="price-val-{{@index}}" contenteditable="{{runtime.ce}}">{{item.price}}</span>
             <span class="text-xs text-slate-400 line-through editable-text" data-block-id="{{block.id}}" data-field="items.{{@index}}.originalPrice" data-key="price-orig-{{@index}}" contenteditable="{{runtime.ce}}">{{item.originalPrice}}</span>
           </div>
-          <a href="#orderSection" class="px-5 py-2.5 rounded-xl btn-brand text-xs font-bold shadow-sm hover:brightness-110 transition">Chọn gói</a>
+          <a href="#orderSection" data-p2s-select-package="{{item.name}} ({{item.price}})" class="px-5 py-2.5 rounded-xl btn-brand text-xs font-bold shadow-sm hover:brightness-110 transition">Chọn gói</a>
         </div>
       </div>
       {{/each}}

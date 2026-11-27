@@ -1,5 +1,5 @@
 import { getPublished } from "@/lib/store";
-import { injectAnalyticsSnippet, PUBLISHED_CSP_HEADER } from "@/lib/analytics-snippet";
+import { buildPublishedCspForHtml, injectAnalyticsSnippet } from "@/lib/analytics-snippet";
 
 export async function GET(_req: Request, { params }: { params: { slug: string } }) {
   const site = await getPublished(params.slug);
@@ -13,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": PUBLISHED_CSP_HEADER,
+      "Content-Security-Policy": buildPublishedCspForHtml(htmlWithAnalytics),
       "Cache-Control": "no-store",
     },
   });
