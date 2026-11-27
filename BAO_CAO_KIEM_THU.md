@@ -36,17 +36,30 @@
 - **`/showcase`, `/pricing`, `/login`:** Kiểm tra tại Desktop (`1440×900`), Tablet (`768×1024`) và Mobile (`375×812`) đều đạt `overflowX: false` (không tràn ngang).
 - **Studio Mobile (`375×812`):** Thanh 5 tab Studio hỗ trợ cuộn ngang mượt (`overflow-x-auto`), không tràn viewport; Account Popover hiển thị bộ chọn dự án dành riêng cho thiết bị di động.
 
+### 1.6. Nâng cấp Hướng A — Ads, Pixel/UTM, Zalo & Chốt Đơn Thực Chiến (PASS)
+- **Cấu hình Marketing trong Studio (`MarketingSettingsSection`):** Lưu ổn định Meta Pixel ID, TikTok Pixel ID, GA4 Measurement ID, Custom Slug, Zalo, Messenger, Đếm ngược ưu đãi (Countdown) và thẻ OpenGraph (Title/Description/Image) vào `BlockDocumentV2.marketing`.
+- **Custom Slug & OpenGraph (`/s/qa-smile-7392`):** Xuất bản với slug tiếng Việt không dấu dễ nhớ (`200 OK`), giữ tương thích slug 8-hex cũ; render đầy đủ `<link rel="canonical">`, `og:title`, `og:description`, `og:image`, `og:url`.
+- **Nút nổi Zalo/Messenger & Đếm ngược ưu đãi:** Chuẩn hóa SĐT Zalo sang `https://zalo.me/...`, hiển thị nút nổi Zalo & Messenger cùng thanh `#p2sCountdownBar` đếm ngược theo giây mà không tràn ngang trên Desktop (`1440×900`) và Mobile (`375×812`).
+- **Chọn gói từ Bảng giá tự điền Form:** Bấm nút chọn gói (`[data-p2s-select-package]`) tự cuộn mượt xuống `#orderSection` và điền sẵn `"Quan tâm gói: ..."` vào ô ghi chú.
+- **UTM Attribution, Bộ lọc CRM & Xuất CSV:** Bắt `utm_source`, `utm_medium`, `utm_campaign` từ URL trang xuất bản gửi về CRM; thẻ Lead hiển thị badge `UTM` + `Gói`, lọc được theo `Nguồn UTM`, và file CSV (`?export=csv`) xuất đủ 3 cột mới (`Nguồn (UTM Source)`, `Chiến dịch (UTM Campaign)`, `Gói quan tâm`).
+- **Ads Pixel & Dynamic CSP:** Xuất bản trang có Pixel tự động mở rộng `Content-Security-Policy` cho `connect.facebook.net`, `analytics.tiktok.com`, `googletagmanager.com`.
+- **Kiểm chứng lại các bản vá trước đó trên bản live:**
+  - `/?tab=settings` reload (`F5`) đạt `0` lỗi `404` và `0` console error.
+  - `/login` đạt `0` console error với đầy đủ `id` và `label[for]`.
+  - `/pricing` hiển thị nút *"Thanh toán sắp mở (Beta)"* và thông báo thân thiện, không còn gọi nhầm webhook sandbox `401`.
+  - Smart Engine trích xuất chính xác tên thương hiệu `"SmileCare"` và màu `#1d4ed8` từ prompt *"Tạo landing page cho phòng khám nha khoa SmileCare ở Hà Nội, tông xanh dương"*.
+
 ---
 
-## 2. Các vấn đề phát hiện trong lần kiểm thử & hướng khắc phục
+## 2. Các vấn đề phát hiện trong các đợt kiểm thử & trạng thái xử lý
 
-| Hạng mục | Hiện trạng lúc kiểm thử live | Xử lý trong code / Cấu hình |
+| Hạng mục | Hiện trạng lúc kiểm thử live | Trạng thái & Xử lý |
 |---|---|---|
-| **1. AI hệ thống rơi về Smart Engine** | `/api/auth` báo `systemAiEnabled: true` nhưng `POST /api/generate` (`auto`) rơi về `smart-template-engine` kèm thông báo *"AI hệ thống tạm thời không khả dụng"*. Ngoài ra trích xuất tên thương hiệu offline chưa bắt được tên riêng đứng sau cụm mô tả thường (vd: `cho phòng khám nha khoa SmileCare ở Hà Nội`). | Cập nhật `generate/route.ts`: ưu tiên `gemini-2.5-flash` và dự phòng `gemini-2.0-flash` + tự fallback sang `OPENAI_API_KEY` nếu có; cải thiện regex tách tên thương hiệu trong `industry.ts`. *(Cần kiểm tra quota/hiệu lực `GEMINI_API_KEY` trên Vercel).* |
-| **2. Lỗi 404 thoáng qua tại `&tab=settings`** | Tải lại trực tiếp `/?tab=settings` làm `SettingsPanel` gọi 3 API với `projectId=proj_default` trước khi UUID dự án tải xong (3 lỗi 404 trong Console). | Chặn các request theo `projectId` trong `SettingsPanel.tsx` cho tới khi `projectId` khác `proj_default`. |
-| **3. Thanh toán PayOS chưa gắn key thật** | `/api/billing/orders` trả `payosConfigured: false`; bấm nâng cấp trên `/pricing` mở chế độ Sandbox cục bộ (nhưng webhook production từ chối sandbox với `401`). | Trên môi trường production chưa có `PAYOS_*`, hiển thị thông báo rõ ràng trạng thái *"Thanh toán PayOS sắp mở (Beta)"* thay vì mở nút Sandbox gây lỗi `401`. Khi sẵn sàng thu tiền thật, điền đủ `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`. |
-| **4. Khởi tạo `db` lúc import & route `force-dynamic`** | `export const db = getPrisma()` chạy ở mức top-level có thể làm `next build` báo lỗi nếu thiếu `DATABASE_URL` lúc build; 5 API route thiếu `export const dynamic = "force-dynamic"`. | Gỡ dòng `export const db = getPrisma()` không sử dụng trong `db.ts` và bổ sung `force-dynamic` cho 5 API route còn thiếu. |
-| **5. Accessibility form `/login`** | DevTools báo 2 cảnh báo thiếu liên kết `label` (`htmlFor`/`id`/`name`) trên các ô nhập đăng nhập/đăng ký. | Bổ sung `htmlFor`, `id`, `name` và `autoComplete` chuẩn cho toàn bộ input trong `LoginClient.tsx`. |
+| **1. AI hệ thống rơi về Smart Engine** | `/api/auth` báo `systemAiEnabled: true` nhưng `POST /api/generate` (`auto`) rơi về `smart-template-engine`. | **Đã nâng cấp code** (`528fa22` ưu tiên `gemini-2.5-flash`, fallback `2.0-flash`/OpenAI, cải thiện tách `"SmileCare"`). *(Vẫn cần kiểm tra quota/hiệu lực `GEMINI_API_KEY` trên Vercel Logs).* |
+| **2. Lỗi 404 thoáng qua tại `&tab=settings`** | `SettingsPanel` gọi API với `projectId=proj_default` trước khi UUID tải xong. | **Đã sửa & xác minh PASS** (`7af74c4` → `0` lỗi `404`, `0` console error khi F5). |
+| **3. Thanh toán PayOS chưa gắn key thật** | Bấm nâng cấp trên `/pricing` mở Sandbox và bị webhook chặn `401`. | **Đã sửa & xác minh PASS** (`eacb0f4` → hiển thị *"Thanh toán sắp mở (Beta)"* khi thiếu `PAYOS_*`). |
+| **4. Accessibility form `/login`** | 2 cảnh báo thiếu `htmlFor`/`id` trên `/login`. | **Đã sửa & xác minh PASS** (`eacb0f4`). |
+| **5. Ads Pixel chạy trong Studio Preview & TikTok CSP** | Studio `srcdoc` iframe chạy script Pixel khi tắt *Sửa nhanh*; trang live báo lỗi CSP với `https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6`. | **Đã sửa trong code (`1010266`)** — thêm `disablePixels: true` cho mọi luồng preview Studio và mở `https://analytics-ipv6.tiktokw.us` + `https://*.tiktokw.us` trong `buildPublishedCspForHtml`; đã pass `tsc` + `next build` *(chờ Vercel deploy để xác nhận live)*. |
 
 ---
 
