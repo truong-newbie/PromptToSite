@@ -26,7 +26,7 @@ export function getAuthSecret(): string {
     }
     return envSecret;
   }
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" && process.env.DEMO_MODE !== "true") {
     throw new Error("Thiếu AUTH_SECRET trong môi trường production.");
   }
   return "prompttosite-dev-auth-secret-key-2026";
