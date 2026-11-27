@@ -214,9 +214,12 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {authTab === "register" && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Họ và tên</label>
+              <label htmlFor="auth-fullname" className="block text-xs font-semibold text-slate-700 mb-1">Họ và tên</label>
               <input
+                id="auth-fullname"
+                name="fullName"
                 type="text"
+                autoComplete="name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nguyễn Văn A"
@@ -226,11 +229,14 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Địa chỉ Email</label>
+            <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700 mb-1">Địa chỉ Email</label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                id="auth-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -242,13 +248,16 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
 
           {authTab !== "magic" && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700 mb-1">
                 Mật khẩu {authTab === "register" && <span className="text-slate-400 font-normal">(tối thiểu 6 ký tự)</span>}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  id="auth-password"
+                  name="password"
                   type="password"
+                  autoComplete={authTab === "register" ? "new-password" : "current-password"}
                   required
                   minLength={6}
                   value={password}

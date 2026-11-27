@@ -84,10 +84,21 @@ const PLANS: PlanCard[] = [
   },
 ];
 
-function PricingContent({ initialAuthenticated }: { initialAuthenticated: boolean }) {
+interface PricingClientProps {
+  initialAuthenticated: boolean;
+  initialPayosConfigured?: boolean;
+  isProduction?: boolean;
+}
+
+function PricingContent({
+  initialAuthenticated,
+  initialPayosConfigured = false,
+  isProduction = false,
+}: PricingClientProps) {
   const searchParams = useSearchParams();
   const [currentTier, setCurrentTier] = useState<PlanTier>("free");
   const [authenticated, setAuthenticated] = useState(initialAuthenticated);
+  const [payosConfigured, setPayosConfigured] = useState(initialPayosConfigured);
   const [loadingTier, setLoadingTier] = useState<PlanTier | null>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [sandboxOrder, setSandboxOrder] = useState<{ orderCode: number; amount: number } | null>(null);
@@ -102,6 +113,9 @@ function PricingContent({ initialAuthenticated }: { initialAuthenticated: boolea
         return;
       }
       const d = await res.json();
+      if (typeof d.payosConfigured === "boolean") {
+        setPayosConfigured(d.payosConfigured);
+      }
       if (d.success) {
         setAuthenticated(true);
         setCurrentTier(d.planTier || "free");
@@ -126,8 +140,17 @@ function PricingContent({ initialAuthenticated }: { initialAuthenticated: boolea
     }
   }, [loadBilling, searchParams]);
 
+  const payosBetaPending = isProduction && !payosConfigured;
+
   const handleCheckout = async (tier: PlanTier) => {
     if (tier === "free") return;
+    if (payosBetaPending) {
+      setNotice({
+        ok: true,
+        text: "Cổng thanh toán PayOS tự động đang chờ kích hoạt trên máy chủ. Hiện bạn có thể dùng Free Trial hoặc liên hệ đội ngũ PromptToSite để mở gói Beta.",
+      });
+      return;
+    }
     if (!authenticated) {
       window.location.href = "/login";
       return;
@@ -337,7 +360,7 @@ function PricingContent({ initialAuthenticated }: { initialAuthenticated: boolea
                     }`}
                   >
                     {loadingTier === p.tier ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                    {isCurrent ? "Gói hiện tại" : "Nâng cấp qua PayOS"}
+                    {isCurrent ? "Gói hiện tại" : payosBetaPending ? "Thanh toán sắp mở (Beta)" : "Nâng cấp qua PayOS"}
                   </button>
                 )}
               </div>
@@ -392,10 +415,10 @@ function PricingContent({ initialAuthenticated }: { initialAuthenticated: boolea
   );
 }
 
-export function PricingClient({ initialAuthenticated }: { initialAuthenticated: boolean }) {
+export function PricingClient(props: PricingClientProps) {
   return (
     <Suspense fallback={<div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs text-slate-600">Đang tải bảng giá...</div>}>
-      <PricingContent initialAuthenticated={initialAuthenticated} />
+      <PricingContent {...props} />
     </Suspense>
   );
 }
