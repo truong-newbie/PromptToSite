@@ -18,10 +18,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link id="p2sGoogleFontLink" href="{{{meta.googleFontHref}}}" rel="stylesheet">
   <style>
-    :root { --primary-color: {{theme.primaryColorHex}}; --accent-color: {{theme.accentColorHex}}; }
-    body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #1e293b; background: #fff; -webkit-font-smoothing: antialiased; }
+    :root { --primary-color: {{theme.primaryColorHex}}; --accent-color: {{theme.accentColorHex}}; --font-body: {{{meta.fontCss}}}; }
+    body { font-family: var(--font-body); color: #1e293b; background: #fff; -webkit-font-smoothing: antialiased; }
     .bg-brand { background: var(--primary-color); }
     .text-brand { color: var(--primary-color); }
     .border-brand { border-color: var(--primary-color); }
@@ -134,6 +134,15 @@
         }
         if (changed) sessionStorage.setItem(utmKey, JSON.stringify(attribution));
       } catch (e) {}
+
+      // 2b. Thanh kéo Before-After
+      document.querySelectorAll('[data-p2s-ba-slider]').forEach(function (slider) {
+        var box = slider.closest('[data-p2s-ba-box]');
+        if (!box) return;
+        var syncBa = function () { box.style.setProperty('--ba-pos', slider.value + '%'); };
+        slider.addEventListener('input', syncBa);
+        slider.addEventListener('change', syncBa);
+      });
 
       // 3. Chọn gói từ Bảng giá -> cuộn xuống Form & điền sẵn
       document.querySelectorAll('[data-p2s-select-package]').forEach(function (btn) {
@@ -275,6 +284,15 @@
         if (d.type === 'PROMPTTOSITE_SET_PALETTE') {
           if (/^#[0-9a-fA-F]{6}$/.test(d.primary)) document.documentElement.style.setProperty('--primary-color', d.primary);
           if (/^#[0-9a-fA-F]{6}$/.test(d.accent)) document.documentElement.style.setProperty('--accent-color', d.accent);
+        }
+        if (d.type === 'PROMPTTOSITE_SET_FONT') {
+          if (typeof d.googleHref === 'string' && /^https:\/\/fonts\.googleapis\.com\//i.test(d.googleHref)) {
+            var fontLink = document.getElementById('p2sGoogleFontLink');
+            if (fontLink) fontLink.setAttribute('href', d.googleHref);
+          }
+          if (typeof d.fontCss === 'string' && d.fontCss) {
+            document.documentElement.style.setProperty('--font-body', d.fontCss);
+          }
         }
         if (d.type === 'PROMPTTOSITE_SET_IMAGE') {
           var sel = d.blockId && d.field

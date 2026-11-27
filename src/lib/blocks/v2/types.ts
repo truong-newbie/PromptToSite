@@ -5,11 +5,50 @@ export type BlockType =
   | "hero"
   | "socialProof"
   | "features"
+  | "gallery"
   | "pricing"
   | "testimonials"
   | "faq"
   | "cta"
   | "footer";
+
+export interface FontOption {
+  id: "plus-jakarta" | "be-vietnam" | "inter" | "playfair";
+  label: string;
+  cssFamily: string;
+  googleHref: string;
+}
+
+export const FONT_CATALOG: FontOption[] = [
+  {
+    id: "plus-jakarta",
+    label: "Plus Jakarta Sans (SaaS hiện đại)",
+    cssFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+  },
+  {
+    id: "be-vietnam",
+    label: "Be Vietnam Pro (Chuẩn tiếng Việt)",
+    cssFamily: "'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap",
+  },
+  {
+    id: "inter",
+    label: "Inter (Tối giản B2B / Tech)",
+    cssFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap",
+  },
+  {
+    id: "playfair",
+    label: "Playfair + Jakarta (Sang trọng / BĐS)",
+    cssFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    googleHref: "https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+  },
+];
+
+export function resolveFontOption(fontId?: string): FontOption {
+  return FONT_CATALOG.find((f) => f.id === fontId) || FONT_CATALOG[0];
+}
 
 export interface BlockItem {
   id: string;
@@ -77,6 +116,14 @@ export const BLOCK_CATALOG: Record<
       { id: "icon-list", label: "Lưới danh sách gọn" },
     ],
   },
+  gallery: {
+    label: "Thư viện ảnh & Before-After",
+    description: "Ảnh thực tế sản phẩm hoặc thanh kéo so sánh Trước – Sau",
+    variants: [
+      { id: "grid-showcase", label: "Lưới ảnh thực tế" },
+      { id: "before-after", label: "Thanh kéo Trước – Sau" },
+    ],
+  },
   pricing: {
     label: "Bảng giá dịch vụ",
     description: "Các gói sản phẩm/dịch vụ kèm giá ưu đãi",
@@ -124,6 +171,7 @@ export const BLOCK_TYPES_ORDER: BlockType[] = [
   "hero",
   "socialProof",
   "features",
+  "gallery",
   "pricing",
   "testimonials",
   "faq",

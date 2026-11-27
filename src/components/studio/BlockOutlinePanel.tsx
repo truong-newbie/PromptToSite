@@ -28,7 +28,7 @@ interface Props {
   onAiPatchBlock: (blockId: string, prompt: string) => Promise<void>;
 }
 
-const LIST_BLOCK_TYPES = new Set(["socialProof", "features", "pricing", "testimonials", "faq"]);
+const LIST_BLOCK_TYPES = new Set(["socialProof", "features", "gallery", "pricing", "testimonials", "faq"]);
 
 export function BlockOutlinePanel({
   doc,
@@ -51,7 +51,7 @@ export function BlockOutlinePanel({
       <div className="px-1 pb-1 flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
           <Layers className="w-4 h-4 text-blue-600" />
-          <span>9 Khối Bố Cục (Kéo thả / Bật tắt)</span>
+          <span>Bố Cục Trang ({doc.blocks.length} Khối)</span>
         </div>
         <span className="text-[10px] font-bold text-slate-400">
           {doc.blocks.filter((b) => b.visible).length}/{doc.blocks.length} bật
@@ -175,7 +175,7 @@ export function BlockOutlinePanel({
                       {items.map((it, idx) => (
                         <div key={idx} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-50 text-[11px] text-slate-700">
                           <span className="truncate">
-                            #{idx + 1}: {it.title || it.name || it.question || it.label || it.value || "Mục"}
+                            #{idx + 1}: {it.title || it.name || it.question || it.caption || it.label || it.value || "Mục"}
                           </span>
                           {items.length > 1 && (
                             <button

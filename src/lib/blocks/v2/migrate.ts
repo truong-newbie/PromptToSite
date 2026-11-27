@@ -1,7 +1,7 @@
 import { IndustryType } from "../../types";
 import type { TemplateBlockConfig } from "../template-engine";
 import { normalizeMarketingConfig } from "../../marketing";
-import { BLOCK_CATALOG, BlockDocumentV2, BlockItem, BlockType } from "./types";
+import { BLOCK_CATALOG, BlockDocumentV2, BlockItem, BlockType, resolveFontOption } from "./types";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const safeHex = (v: unknown, fallback: string) =>
@@ -150,6 +150,26 @@ export function migrateConfigV1ToV2(
         },
       },
       {
+        id: "blk_gallery",
+        type: "gallery",
+        variant: "grid-showcase",
+        visible: false,
+        props: {
+          eyebrow: "Hình Ảnh Thực Tế",
+          heading: "Không Gian & Kết Quả Khách Hàng",
+          subheading: "Cập nhật hình ảnh thực tế để tăng độ tin cậy và tỷ lệ chốt đơn.",
+          beforeLabel: "TRƯỚC",
+          afterLabel: "SAU",
+          beforeImage: v1.heroImage,
+          afterImage: v1.heroImage,
+          items: [
+            { image: v1.heroImage, caption: `${v1.brandName} — Hình ảnh thực tế 1` },
+            { image: v1.heroImage, caption: `${v1.brandName} — Hình ảnh thực tế 2` },
+            { image: v1.heroImage, caption: `${v1.brandName} — Hình ảnh thực tế 3` },
+          ],
+        },
+      },
+      {
         id: "blk_pricing",
         type: "pricing",
         variant: "three-tier-cards",
@@ -279,7 +299,7 @@ export function normalizeBlockDocument(
     brandName: safeStr(raw.theme?.brandName, baseDoc.theme.brandName, 80),
     primaryColorHex: safeHex(raw.theme?.primaryColorHex, baseDoc.theme.primaryColorHex),
     accentColorHex: safeHex(raw.theme?.accentColorHex, baseDoc.theme.accentColorHex),
-    fontFamily: typeof raw.theme?.fontFamily === "string" ? raw.theme.fontFamily.slice(0, 60) : undefined,
+    fontFamily: resolveFontOption(raw.theme?.fontFamily).id,
     hidePlatformBadge: Boolean(raw.theme?.hidePlatformBadge),
   };
 

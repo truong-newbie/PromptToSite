@@ -25,7 +25,7 @@
           "id": { "type": "string" },
           "type": {
             "type": "string",
-            "enum": ["navbar", "hero", "socialProof", "features", "pricing", "testimonials", "faq", "cta", "footer"]
+            "enum": ["navbar", "hero", "socialProof", "features", "gallery", "pricing", "testimonials", "faq", "cta", "footer"]
           },
           "variant": { "type": "string" },
           "visible": { "type": "boolean" },
