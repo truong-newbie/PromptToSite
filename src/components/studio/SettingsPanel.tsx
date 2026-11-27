@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { Bell, Check, Copy, CreditCard, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 import type { MarketingConfig } from "@/lib/marketing";
+import { VIETQR_BANKS } from "@/lib/vietqr";
 import { MarketingSettingsSection } from "./MarketingSettingsSection";
 
 export interface StudioSettings {
@@ -83,6 +84,14 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
   const [capiTestCode, setCapiTestCode] = useState("");
   const [capiMsg, setCapiMsg] = useState<string | null>(null);
 
+  // Tài khoản nhận cọc VietQR (Phase 01)
+  const [vqActive, setVqActive] = useState(false);
+  const [vqBankId, setVqBankId] = useState("MB");
+  const [vqAccountNo, setVqAccountNo] = useState("");
+  const [vqAccountName, setVqAccountName] = useState("");
+  const [vqDefaultAmount, setVqDefaultAmount] = useState("500000");
+  const [vqMsg, setVqMsg] = useState<string | null>(null);
+
   // Nhật ký gửi gần nhất
   const [recentDeliveries, setRecentDeliveries] = useState<
     { at: string; channel: string; ok: boolean; status?: number; error?: string }[]
@@ -135,6 +144,11 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           setCapiPixelId(d.ads?.pixelId || "");
           setMaskedCapiToken(d.ads?.maskedToken || "");
           setCapiTestCode(d.ads?.testEventCode || "");
+          setVqActive(Boolean(d.vietqr?.isActive));
+          setVqBankId(d.vietqr?.bankId || "MB");
+          setVqAccountNo(d.vietqr?.accountNo || "");
+          setVqAccountName(d.vietqr?.accountName || "");
+          setVqDefaultAmount(String(d.vietqr?.defaultAmount || 500000));
           setRecentDeliveries(Array.isArray(d.recentDeliveries) ? d.recentDeliveries : []);
         }
       })
@@ -733,6 +747,94 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </button>
         </div>
         {capiMsg && <p className="text-[11px] font-semibold text-emerald-600">{capiMsg}</p>}
+      </Section>
+
+      {/* Tài khoản nhận cọc VietQR cho CRM (Phase 01) */}
+      <Section
+        icon={<CreditCard className="w-4 h-4 text-emerald-600" />}
+        title="Tài khoản nhận cọc VietQR (CRM)"
+        desc="Nhập 1 lần để tạo link mã QR chuyển khoản riêng cho từng Lead ngay trong tab Khách hàng."
+      >
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-700">Kích hoạt tạo link đặt cọc VietQR</span>
+          <input
+            type="checkbox"
+            checked={vqActive}
+            onChange={(e) => setVqActive(e.target.checked)}
+            className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+          />
+        </div>
+        <div>
+          <Label>Ngân hàng nhận tiền</Label>
+          <select value={vqBankId} onChange={(e) => setVqBankId(e.target.value)} className="field text-xs">
+            {VIETQR_BANKS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.shortName} ({b.id})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <Label>Số tài khoản</Label>
+            <input
+              value={vqAccountNo}
+              onChange={(e) => setVqAccountNo(e.target.value)}
+              placeholder="VD: 0988123456"
+              className="field font-mono text-xs"
+            />
+          </div>
+          <div>
+            <Label>Tiền cọc mặc định (VND)</Label>
+            <input
+              type="number"
+              min={0}
+              step={50000}
+              value={vqDefaultAmount}
+              onChange={(e) => setVqDefaultAmount(e.target.value)}
+              placeholder="500000"
+              className="field font-mono text-xs"
+            />
+          </div>
+        </div>
+        <div>
+          <Label>Tên chủ tài khoản (không dấu)</Label>
+          <input
+            value={vqAccountName}
+            onChange={(e) => setVqAccountName(e.target.value)}
+            placeholder="VD: NGUYEN VAN AN"
+            className="field text-xs uppercase"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            const res = await fetch("/api/integrations", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                projectId,
+                type: "vietqr",
+                bankId: vqBankId,
+                accountNo: vqAccountNo,
+                accountName: vqAccountName,
+                defaultAmount: Number(vqDefaultAmount) || 0,
+                isActive: vqActive || Boolean(vqAccountNo.trim()),
+              }),
+            });
+            const d = await res.json();
+            if (d.success) {
+              setVqActive(Boolean(d.isActive));
+              setVqMsg("Đã lưu tài khoản nhận cọc VietQR.");
+            } else {
+              setVqMsg(d.error || "Lưu thất bại");
+            }
+          }}
+          className="btn-primary w-full py-2 text-xs"
+        >
+          <Check className="w-3.5 h-3.5" /> Lưu tài khoản VietQR
+        </button>
+        {vqMsg && <p className="text-[11px] font-semibold text-emerald-600">{vqMsg}</p>}
       </Section>
 
       <Section

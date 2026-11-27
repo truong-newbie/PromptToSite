@@ -1,8 +1,10 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { deleteLeadById, updateLeadDetails } from "@/lib/store";
-import { LeadStatus } from "@/lib/types";
+import { deleteLeadById, getLeads, updateLeadDetails } from "@/lib/store";
+import { LeadPaymentInfo, LeadStatus } from "@/lib/types";
 import { applyLeadSoftCap } from "@/lib/quota";
+import { sanitizePaymentMemo } from "@/lib/vietqr";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +19,12 @@ export async function PATCH(
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
     const body = await req.json();
-    const patch: { status?: LeadStatus; staffNote?: string | null; followUpAt?: string | null } = {};
+    const patch: {
+      status?: LeadStatus;
+      staffNote?: string | null;
+      followUpAt?: string | null;
+      payment?: LeadPaymentInfo | null;
+    } = {};
 
     if (body.status !== undefined) {
       const status = body.status as LeadStatus;
@@ -32,6 +39,35 @@ export async function PATCH(
     if (body.followUpAt !== undefined) {
       const raw = body.followUpAt === null ? "" : String(body.followUpAt).trim();
       patch.followUpAt = raw ? raw.slice(0, 40) : null;
+    }
+    if (body.paymentAction === "create") {
+      const amount = Math.round(Number(body.amount) || 0);
+      if (amount < 1000) {
+        return NextResponse.json({ error: "Số tiền đặt cọc tối thiểu là 1.000đ." }, { status: 400 });
+      }
+      const userLeads = await getLeads({ userId: user.id });
+      const target = userLeads.find((l) => l.id === params.id);
+      if (!target) return NextResponse.json({ error: "Không tìm thấy khách hàng" }, { status: 404 });
+      const memo = sanitizePaymentMemo(String(body.memo || `COC ${target.fullName}`)) || `COC ${params.id.slice(0, 6)}`;
+      patch.payment = {
+        token: target.payment?.token || crypto.randomBytes(16).toString("hex"),
+        amount,
+        memo,
+        status: "pending",
+        provider: "vietqr_static",
+        createdAt: target.payment?.createdAt || new Date().toISOString(),
+      };
+    } else if (body.paymentAction === "mark_paid" || body.paymentAction === "mark_pending") {
+      const userLeads = await getLeads({ userId: user.id });
+      const target = userLeads.find((l) => l.id === params.id);
+      if (!target || !target.payment) {
+        return NextResponse.json({ error: "Lead này chưa có yêu cầu thanh toán VietQR." }, { status: 400 });
+      }
+      patch.payment = {
+        ...target.payment,
+        status: body.paymentAction === "mark_paid" ? "paid" : "pending",
+        ...(body.paymentAction === "mark_paid" ? { paidAt: new Date().toISOString() } : { paidAt: undefined }),
+      };
     }
 
     if (Object.keys(patch).length === 0) {

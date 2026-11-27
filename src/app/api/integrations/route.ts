@@ -25,6 +25,7 @@ export async function GET(req: Request) {
   const autoReplyInt = list.find((i) => i.type === "auto_reply");
   const webhookInt = list.find((i) => i.type === "webhook");
   const adsInt = list.find((i) => i.type === "ads");
+  const vietqrInt = list.find((i) => i.type === "vietqr");
   const logInt = list.find((i) => i.type === "delivery_log");
 
   const encSecret = String(webhookInt?.config?.encryptedSecret || "");
@@ -57,6 +58,13 @@ export async function GET(req: Request) {
       testEventCode: String(adsInt?.config?.testEventCode || ""),
       isActive: adsInt ? adsInt.isActive : false,
     },
+    vietqr: {
+      bankId: String(vietqrInt?.config?.bankId || "MB"),
+      accountNo: String(vietqrInt?.config?.accountNo || ""),
+      accountName: String(vietqrInt?.config?.accountName || ""),
+      defaultAmount: Number(vietqrInt?.config?.defaultAmount || 500000),
+      isActive: vietqrInt ? vietqrInt.isActive : false,
+    },
     recentDeliveries: Array.isArray(logInt?.config?.recentDeliveries) ? logInt!.config.recentDeliveries : [],
   });
 }
@@ -76,7 +84,16 @@ export async function PUT(req: Request) {
       projectId = site?.projectId || "proj_default";
     }
 
-    const type = body.type as "email" | "auto_reply" | "webhook" | "ads";
+    const type = body.type as "email" | "auto_reply" | "webhook" | "ads" | "vietqr";
+    if (type === "vietqr") {
+      const bankId = String(body.bankId || "MB").trim().toUpperCase().slice(0, 16);
+      const accountNo = String(body.accountNo || "").replace(/\s+/g, "").slice(0, 32);
+      const accountName = String(body.accountName || "").trim().toUpperCase().slice(0, 80);
+      const defaultAmount = Math.max(0, Math.round(Number(body.defaultAmount) || 0));
+      const isActive = Boolean(body.isActive && accountNo);
+      await saveProjectIntegration(projectId, "vietqr", { bankId, accountNo, accountName, defaultAmount }, isActive);
+      return NextResponse.json({ success: true, type: "vietqr", bankId, accountNo, accountName, defaultAmount, isActive });
+    }
     if (type === "email") {
       const recipient = String(body.recipient || "").trim();
       const isActive = Boolean(body.isActive);

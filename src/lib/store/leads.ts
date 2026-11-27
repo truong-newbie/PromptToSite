@@ -1,13 +1,32 @@
 import crypto from "crypto";
-import { LeadAttribution, LeadStatus, LeadSubmission } from "../types";
+import { LeadAttribution, LeadPaymentInfo, LeadStatus, LeadSubmission } from "../types";
 
-function extractLeadExtras(data: unknown): { email?: string; staffNote?: string; followUpAt?: string } {
+function extractPayment(data: unknown): LeadPaymentInfo | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const raw = (data as Record<string, any>).payment;
+  if (!raw || typeof raw !== "object" || typeof raw.token !== "string" || !raw.token.trim()) return undefined;
+  const amount = Number(raw.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  return {
+    token: raw.token.trim(),
+    amount: Math.round(amount),
+    memo: String(raw.memo || "").slice(0, 60),
+    status: raw.status === "paid" ? "paid" : "pending",
+    provider: "vietqr_static",
+    createdAt: String(raw.createdAt || ""),
+    ...(typeof raw.paidAt === "string" && raw.paidAt ? { paidAt: raw.paidAt } : {}),
+  };
+}
+
+function extractLeadExtras(data: unknown): { email?: string; staffNote?: string; followUpAt?: string; payment?: LeadPaymentInfo } {
   if (!data || typeof data !== "object") return {};
   const d = data as Record<string, any>;
+  const payment = extractPayment(data);
   return {
     ...(typeof d.email === "string" && d.email.trim() ? { email: d.email.trim().slice(0, 120) } : {}),
     ...(typeof d.staffNote === "string" && d.staffNote.trim() ? { staffNote: d.staffNote.trim().slice(0, 500) } : {}),
     ...(typeof d.followUpAt === "string" && d.followUpAt.trim() ? { followUpAt: d.followUpAt.trim().slice(0, 40) } : {}),
+    ...(payment ? { payment } : {}),
   };
 }
 
@@ -202,7 +221,12 @@ export async function updateLeadStatus(leadId: string, status: LeadStatus, userI
 
 export async function updateLeadDetails(
   leadId: string,
-  patch: { status?: LeadStatus; staffNote?: string | null; followUpAt?: string | null },
+  patch: {
+    status?: LeadStatus;
+    staffNote?: string | null;
+    followUpAt?: string | null;
+    payment?: LeadPaymentInfo | null;
+  },
   userId?: string
 ): Promise<LeadSubmission | null> {
   const prisma = getPrisma();
@@ -220,6 +244,10 @@ export async function updateLeadDetails(
       if (patch.followUpAt !== undefined) {
         if (patch.followUpAt) prevData.followUpAt = patch.followUpAt;
         else delete prevData.followUpAt;
+      }
+      if (patch.payment !== undefined) {
+        if (patch.payment) prevData.payment = patch.payment;
+        else delete prevData.payment;
       }
       const r = await prisma.lead.update({
         where: { id: leadId },
@@ -260,9 +288,82 @@ export async function updateLeadDetails(
     if (patch.status) found.status = patch.status;
     if (patch.staffNote !== undefined) found.staffNote = patch.staffNote || undefined;
     if (patch.followUpAt !== undefined) found.followUpAt = patch.followUpAt || undefined;
+    if (patch.payment !== undefined) found.payment = patch.payment || undefined;
     await writeJson(LEADS_FILE, leads);
     return found;
   });
+}
+
+export interface PublicLeadPaymentView {
+  token: string;
+  brandName: string;
+  customerDisplayName: string;
+  amount: number;
+  memo: string;
+  status: "pending" | "paid";
+  paidAt?: string;
+  bankId: string;
+  accountNo: string;
+  accountName: string;
+}
+
+export async function getLeadPaymentByToken(token: string): Promise<PublicLeadPaymentView | null> {
+  const clean = token.trim();
+  if (!/^[a-f0-9]{16,64}$/i.test(clean)) return null;
+
+  const prisma = getPrisma();
+  if (prisma) {
+    const rows = await prisma.lead.findMany({
+      where: { data: { path: ["payment", "token"], equals: clean } },
+      take: 1,
+      include: { project: { select: { id: true, name: true, integrations: { where: { type: "vietqr" } } } } },
+    });
+    const r = rows[0];
+    if (!r) return null;
+    const payment = extractPayment(r.data);
+    if (!payment) return null;
+    const vq = r.project?.integrations?.[0]?.config as Record<string, any> | undefined;
+    const bankId = String(vq?.bankId || "").trim();
+    const accountNo = String(vq?.accountNo || "").trim();
+    const accountName = String(vq?.accountName || "").trim();
+    if (!bankId || !accountNo) return null;
+    const firstName = r.fullName.trim().split(/\s+/).slice(-2).join(" ");
+    return {
+      token: payment.token,
+      brandName: r.projectName || r.project?.name || "PromptToSite",
+      customerDisplayName: firstName || "Quý khách",
+      amount: payment.amount,
+      memo: payment.memo,
+      status: payment.status,
+      paidAt: payment.paidAt,
+      bankId,
+      accountNo,
+      accountName,
+    };
+  }
+
+  const leads = await getLeads();
+  const found = leads.find((l) => l.payment?.token === clean);
+  if (!found || !found.payment || !found.projectId) return null;
+  const { getProjectIntegration } = await import("./integrations");
+  const vq = await getProjectIntegration(found.projectId, "vietqr");
+  const bankId = String(vq?.config?.bankId || "").trim();
+  const accountNo = String(vq?.config?.accountNo || "").trim();
+  const accountName = String(vq?.config?.accountName || "").trim();
+  if (!bankId || !accountNo) return null;
+  const firstName = found.fullName.trim().split(/\s+/).slice(-2).join(" ");
+  return {
+    token: found.payment.token,
+    brandName: found.projectName || "PromptToSite",
+    customerDisplayName: firstName || "Quý khách",
+    amount: found.payment.amount,
+    memo: found.payment.memo,
+    status: found.payment.status,
+    paidAt: found.payment.paidAt,
+    bankId,
+    accountNo,
+    accountName,
+  };
 }
 
 export async function deleteLeadById(leadId: string, userId?: string): Promise<boolean> {

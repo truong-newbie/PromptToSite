@@ -5,6 +5,7 @@ const PUBLIC_PATHS = [
   "/showcase",
   "/login",
   "/pricing",
+  "/pay",
   "/robots.txt",
   "/sitemap.xml",
   "/llms.txt",

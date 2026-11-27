@@ -2,8 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, Copy, Download, Inbox, MessageCircle, Phone, Search, Sparkles, StickyNote, Trash2 } from "lucide-react";
+import { CalendarClock, Check, Copy, Download, ExternalLink, Inbox, MessageCircle, Phone, QrCode, Search, Sparkles, StickyNote, Trash2 } from "lucide-react";
 import { LeadStatus, LeadSubmission } from "@/lib/types";
+import { formatVnd } from "@/lib/vietqr";
 
 const STATUS_LABELS: Record<LeadStatus, { label: string; badgeClass: string }> = {
   new: { label: "Mới", badgeClass: "bg-blue-50 text-blue-700 border-blue-200" },
@@ -70,6 +71,11 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
   const [noteDraft, setNoteDraft] = useState("");
   const [followUpDraft, setFollowUpDraft] = useState("");
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+  const [payLeadId, setPayLeadId] = useState<string | null>(null);
+  const [payAmountDraft, setPayAmountDraft] = useState("500000");
+  const [payMemoDraft, setPayMemoDraft] = useState("");
+  const [savingPayId, setSavingPayId] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -144,6 +150,63 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
     setNoteLeadId(l.id);
     setNoteDraft(l.staffNote || "");
     setFollowUpDraft(l.followUpAt ? l.followUpAt.slice(0, 10) : "");
+  };
+
+  const openPayEditor = (l: LeadSubmission) => {
+    setPayError(null);
+    if (payLeadId === l.id) {
+      setPayLeadId(null);
+      return;
+    }
+    setPayLeadId(l.id);
+    setPayAmountDraft(String(l.payment?.amount || 500000));
+    setPayMemoDraft(l.payment?.memo || `COC ${l.fullName}`);
+  };
+
+  const handleCreatePayment = async (l: LeadSubmission) => {
+    setPayError(null);
+    setSavingPayId(l.id);
+    try {
+      const res = await fetch(`/api/leads/${encodeURIComponent(l.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentAction: "create",
+          amount: Number(payAmountDraft) || 0,
+          memo: payMemoDraft,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPayError(data.error || "Không tạo được link VietQR.");
+        return;
+      }
+      if (data.success && data.lead && onLeadsChange) {
+        onLeadsChange(leads.map((item) => (item.id === l.id ? { ...item, payment: data.lead.payment } : item)));
+        setPayLeadId(null);
+      }
+    } finally {
+      setSavingPayId(null);
+    }
+  };
+
+  const handleTogglePaymentStatus = async (l: LeadSubmission) => {
+    if (!l.payment) return;
+    setSavingPayId(l.id);
+    try {
+      const action = l.payment.status === "paid" ? "mark_pending" : "mark_paid";
+      const res = await fetch(`/api/leads/${encodeURIComponent(l.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentAction: action }),
+      });
+      const data = await res.json();
+      if (data.success && data.lead && onLeadsChange) {
+        onLeadsChange(leads.map((item) => (item.id === l.id ? { ...item, payment: data.lead.payment } : item)));
+      }
+    } finally {
+      setSavingPayId(null);
+    }
   };
 
   const handleSaveNotes = async (leadId: string) => {
@@ -468,6 +531,18 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
                       </a>
                       <button
                         type="button"
+                        onClick={() => openPayEditor(l)}
+                        className={`px-2 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition ${
+                          payLeadId === l.id
+                            ? "bg-emerald-600 text-white"
+                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        }`}
+                        title="Tạo link đặt cọc VietQR cho khách"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openNoteEditor(l)}
                         className={`px-2 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition ${
                           noteLeadId === l.id
@@ -492,6 +567,97 @@ export function LeadsPanel({ leads, leadQuota, currentProjectId, projects = [], 
                         Kịch bản
                       </button>
                     </div>
+
+                    {l.payment && (() => {
+                      const payUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/pay/${l.payment.token}`;
+                      const zaloMsg = `Dạ chào anh/chị ${l.fullName}, em gửi link mã QR đặt cọc ${formatVnd(l.payment.amount)} (${l.payment.memo}): ${payUrl} — anh/chị mở link quét bằng app ngân hàng là tự điền sẵn số tiền và nội dung ạ!`;
+                      return (
+                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5 space-y-2 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-emerald-900">
+                              VietQR: {formatVnd(l.payment.amount)}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                l.payment.status === "paid"
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-amber-100 text-amber-800 border border-amber-300"
+                              }`}
+                            >
+                              {l.payment.status === "paid" ? "Đã thu cọc ✓" : "Chờ chuyển khoản"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void copyScript(`pay_zalo_${l.id}`, zaloMsg)}
+                              className="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-bold text-[10px] hover:bg-emerald-100 inline-flex items-center gap-1"
+                            >
+                              {copiedKey === `pay_zalo_${l.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              {copiedKey === `pay_zalo_${l.id}` ? "Đã chép tin" : "Copy tin Zalo"}
+                            </button>
+                            <a
+                              href={`/pay/${l.payment.token}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-bold text-[10px] hover:bg-slate-50 inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Mở trang QR
+                            </a>
+                            <button
+                              type="button"
+                              disabled={savingPayId === l.id}
+                              onClick={() => void handleTogglePaymentStatus(l)}
+                              className="ml-auto px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px] hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              {l.payment.status === "paid" ? "Hoàn lại chờ CK" : "Xác nhận đã thu"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {payLeadId === l.id && (
+                      <div className="rounded-xl bg-emerald-50/60 border border-emerald-200 p-2.5 space-y-2">
+                        <p className="text-[10px] font-bold text-emerald-900">Tạo link đặt cọc VietQR (nhớ lưu STK trong tab Cài đặt)</p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="number"
+                            min={1000}
+                            step={50000}
+                            value={payAmountDraft}
+                            onChange={(e) => setPayAmountDraft(e.target.value)}
+                            placeholder="Số tiền (VND)"
+                            className="field py-1 px-2 text-[11px] bg-white font-mono"
+                          />
+                          <input
+                            value={payMemoDraft}
+                            onChange={(e) => setPayMemoDraft(e.target.value)}
+                            placeholder="Nội dung CK"
+                            className="field py-1 px-2 text-[11px] bg-white"
+                          />
+                        </div>
+                        {payError && <p className="text-[10px] font-semibold text-rose-600">{payError}</p>}
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPayLeadId(null)}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-semibold"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingPayId === l.id}
+                            onClick={() => void handleCreatePayment(l)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            {savingPayId === l.id ? "Đang tạo..." : "Tạo link /pay"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {noteLeadId === l.id && (
                       <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-2.5 space-y-2">

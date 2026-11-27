@@ -33,6 +33,16 @@ export interface LeadAttribution {
   abVariant?: "A" | "B";
 }
 
+export interface LeadPaymentInfo {
+  token: string;
+  amount: number;
+  memo: string;
+  status: "pending" | "paid";
+  provider: "vietqr_static";
+  createdAt: string;
+  paidAt?: string;
+}
+
 export interface LeadSubmission {
   id: string;
   projectId?: string;
@@ -44,6 +54,7 @@ export interface LeadSubmission {
   note?: string;
   staffNote?: string;
   followUpAt?: string;
+  payment?: LeadPaymentInfo;
   status?: LeadStatus;
   consentAt?: string;
   submittedAt: string;

@@ -85,7 +85,7 @@ export interface StoredToken extends ApiTokenItem {
   tokenHash: string;
 }
 
-export type IntegrationType = "telegram" | "email" | "webhook" | "auto_reply" | "ads" | "delivery_log";
+export type IntegrationType = "telegram" | "email" | "webhook" | "auto_reply" | "ads" | "delivery_log" | "vietqr";
 
 export interface StoredIntegration {
   id: string;
