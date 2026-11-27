@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Bell, Check, Copy, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
+import type { MarketingConfig } from "@/lib/marketing";
+import { MarketingSettingsSection } from "./MarketingSettingsSection";
 
 export interface StudioSettings {
   aiProvider: "auto" | "mock" | "gemini" | "openai";
@@ -15,6 +17,10 @@ interface Props {
   settings: StudioSettings;
   onChange: (next: StudioSettings) => void;
   projectId?: string;
+  marketing?: MarketingConfig;
+  brandName?: string;
+  publishedSlug?: string;
+  onSaveMarketing?: (next: MarketingConfig | undefined) => void;
 }
 
 function Section({ icon, title, desc, children }: { icon: React.ReactNode; title: string; desc?: string; children: React.ReactNode }) {
@@ -36,7 +42,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">{children}</label>
 );
 
-export function SettingsPanel({ settings, onChange, projectId }: Props) {
+export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onSaveMarketing }: Props) {
   const [origin, setOrigin] = useState("http://localhost:3000");
   const [copied, setCopied] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -652,6 +658,15 @@ export function SettingsPanel({ settings, onChange, projectId }: Props) {
           </p>
         )}
       </Section>
+
+      {onSaveMarketing && (
+        <MarketingSettingsSection
+          marketing={marketing}
+          brandName={brandName || "PromptToSite"}
+          publishedSlug={publishedSlug}
+          onSaveMarketing={onSaveMarketing}
+        />
+      )}
     </div>
   );
 }

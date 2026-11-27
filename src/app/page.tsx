@@ -524,7 +524,13 @@ export default function StudioPage() {
       const res = await fetch("/api/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, blockDoc, projectId, createNewUrl }),
+        body: JSON.stringify({
+          config,
+          blockDoc,
+          projectId,
+          createNewUrl,
+          customSlug: blockDoc.marketing?.customSlug,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ từ chối yêu cầu");
@@ -794,7 +800,23 @@ export default function StudioPage() {
             />
           )}
           {tab === "analytics" && <AnalyticsPanel projectId={projectId} />}
-          {tab === "settings" && <SettingsPanel settings={settings} onChange={setSettings} projectId={projectId} />}
+          {tab === "settings" && (
+            <SettingsPanel
+              settings={settings}
+              onChange={setSettings}
+              projectId={projectId}
+              marketing={blockDoc.marketing}
+              brandName={blockDoc.theme.brandName}
+              publishedSlug={siteMeta.publishedSlug}
+              onSaveMarketing={(nextMarketing) => {
+                const nextDoc = { ...blockDoc };
+                if (nextMarketing) nextDoc.marketing = nextMarketing;
+                else delete nextDoc.marketing;
+                loadPage(nextDoc, industry);
+                showToast("Đã cập nhật cấu hình Marketing");
+              }}
+            />
+          )}
         </aside>
 
         {/* ---------- Cột phải: xem trước ---------- */}
