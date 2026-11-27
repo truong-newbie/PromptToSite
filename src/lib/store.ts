@@ -56,6 +56,7 @@ export {
   getLeads,
   addLead,
   updateLeadStatus,
+  updateLeadDetails,
   deleteLeadById,
 } from "./store/leads";
 

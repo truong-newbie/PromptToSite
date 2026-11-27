@@ -40,7 +40,10 @@ export interface LeadSubmission {
   siteSlug?: string;
   fullName: string;
   phone: string;
+  email?: string;
   note?: string;
+  staffNote?: string;
+  followUpAt?: string;
   status?: LeadStatus;
   consentAt?: string;
   submittedAt: string;

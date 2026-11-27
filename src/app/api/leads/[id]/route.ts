@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { deleteLeadById, updateLeadStatus } from "@/lib/store";
+import { deleteLeadById, updateLeadDetails } from "@/lib/store";
 import { LeadStatus } from "@/lib/types";
 import { applyLeadSoftCap } from "@/lib/quota";
 
@@ -17,12 +17,28 @@ export async function PATCH(
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
     const body = await req.json();
-    const status = body.status as LeadStatus;
-    if (!ALLOWED_STATUS.includes(status)) {
-      return NextResponse.json({ error: "Trạng thái không hợp lệ" }, { status: 400 });
+    const patch: { status?: LeadStatus; staffNote?: string | null; followUpAt?: string | null } = {};
+
+    if (body.status !== undefined) {
+      const status = body.status as LeadStatus;
+      if (!ALLOWED_STATUS.includes(status)) {
+        return NextResponse.json({ error: "Trạng thái không hợp lệ" }, { status: 400 });
+      }
+      patch.status = status;
+    }
+    if (body.staffNote !== undefined) {
+      patch.staffNote = body.staffNote === null ? null : String(body.staffNote).trim().slice(0, 500);
+    }
+    if (body.followUpAt !== undefined) {
+      const raw = body.followUpAt === null ? "" : String(body.followUpAt).trim();
+      patch.followUpAt = raw ? raw.slice(0, 40) : null;
     }
 
-    const updated = await updateLeadStatus(params.id, status, user.id);
+    if (Object.keys(patch).length === 0) {
+      return NextResponse.json({ error: "Không có dữ liệu cần cập nhật" }, { status: 400 });
+    }
+
+    const updated = await updateLeadDetails(params.id, patch, user.id);
     if (!updated) return NextResponse.json({ error: "Không tìm thấy khách hàng" }, { status: 404 });
     const [visible] = await applyLeadSoftCap(user.id, [updated]);
     return NextResponse.json({ success: true, lead: visible });

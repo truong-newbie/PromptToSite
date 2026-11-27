@@ -1,6 +1,16 @@
 import crypto from "crypto";
 import { LeadAttribution, LeadStatus, LeadSubmission } from "../types";
 
+function extractLeadExtras(data: unknown): { email?: string; staffNote?: string; followUpAt?: string } {
+  if (!data || typeof data !== "object") return {};
+  const d = data as Record<string, any>;
+  return {
+    ...(typeof d.email === "string" && d.email.trim() ? { email: d.email.trim().slice(0, 120) } : {}),
+    ...(typeof d.staffNote === "string" && d.staffNote.trim() ? { staffNote: d.staffNote.trim().slice(0, 500) } : {}),
+    ...(typeof d.followUpAt === "string" && d.followUpAt.trim() ? { followUpAt: d.followUpAt.trim().slice(0, 40) } : {}),
+  };
+}
+
 function extractAttribution(data: unknown): LeadAttribution | undefined {
   if (!data || typeof data !== "object") return undefined;
   const raw = (data as Record<string, any>).attribution;
@@ -60,6 +70,7 @@ export async function getLeads(opts?: { projectId?: string; userId?: string }): 
       submittedAt: r.submittedAt,
       createdAt: r.createdAt.toISOString(),
       monthlySeq: r.monthlySeq,
+      ...extractLeadExtras(r.data),
       attribution: extractAttribution(r.data),
     }));
   }
@@ -121,6 +132,9 @@ export function addLead(
             fullName: input.fullName,
             phone: input.phone,
             note: input.note ?? null,
+            ...(input.email ? { email: input.email } : {}),
+            ...(input.staffNote ? { staffNote: input.staffNote } : {}),
+            ...(input.followUpAt ? { followUpAt: input.followUpAt } : {}),
             ...(input.attribution ? { attribution: { ...input.attribution } as Record<string, string> } : {}),
           },
         },
@@ -138,6 +152,7 @@ export function addLead(
         submittedAt: created.submittedAt,
         createdAt: created.createdAt.toISOString(),
         monthlySeq: created.monthlySeq,
+        ...extractLeadExtras(created.data),
         attribution: extractAttribution(created.data),
       };
     }
@@ -163,7 +178,10 @@ export function addLead(
       siteSlug: input.siteSlug,
       fullName: input.fullName,
       phone: input.phone,
+      ...(input.email ? { email: input.email } : {}),
       note: input.note,
+      ...(input.staffNote ? { staffNote: input.staffNote } : {}),
+      ...(input.followUpAt ? { followUpAt: input.followUpAt } : {}),
       status: input.status || "new",
       consentAt: input.consentAt || now.toISOString(),
       submittedAt,
@@ -179,26 +197,52 @@ export function addLead(
 }
 
 export async function updateLeadStatus(leadId: string, status: LeadStatus, userId?: string): Promise<LeadSubmission | null> {
+  return updateLeadDetails(leadId, { status }, userId);
+}
+
+export async function updateLeadDetails(
+  leadId: string,
+  patch: { status?: LeadStatus; staffNote?: string | null; followUpAt?: string | null },
+  userId?: string
+): Promise<LeadSubmission | null> {
   const prisma = getPrisma();
   if (prisma) {
     try {
-      if (userId) {
-        const existing = await prisma.lead.findFirst({
-          where: { id: leadId, project: { userId } },
-        });
-        if (!existing) return null;
+      const existing = await prisma.lead.findFirst({
+        where: userId ? { id: leadId, project: { userId } } : { id: leadId },
+      });
+      if (!existing) return null;
+      const prevData = existing.data && typeof existing.data === "object" ? { ...(existing.data as Record<string, any>) } : {};
+      if (patch.staffNote !== undefined) {
+        if (patch.staffNote) prevData.staffNote = patch.staffNote;
+        else delete prevData.staffNote;
       }
-      const r = await prisma.lead.update({ where: { id: leadId }, data: { status } });
+      if (patch.followUpAt !== undefined) {
+        if (patch.followUpAt) prevData.followUpAt = patch.followUpAt;
+        else delete prevData.followUpAt;
+      }
+      const r = await prisma.lead.update({
+        where: { id: leadId },
+        data: {
+          ...(patch.status ? { status: patch.status } : {}),
+          data: prevData,
+        },
+      });
       return {
         id: r.id,
         projectId: r.projectId || undefined,
         projectName: r.projectName || undefined,
+        siteSlug: r.siteSlug || undefined,
         fullName: r.fullName,
         phone: r.phone,
         note: r.note || undefined,
         status: r.status as LeadStatus,
         consentAt: r.consentAt?.toISOString(),
         submittedAt: r.submittedAt,
+        createdAt: r.createdAt.toISOString(),
+        monthlySeq: r.monthlySeq,
+        ...extractLeadExtras(r.data),
+        attribution: extractAttribution(r.data),
       };
     } catch {
       return null;
@@ -213,7 +257,9 @@ export async function updateLeadStatus(leadId: string, status: LeadStatus, userI
       const owns = found.projectId && projects.some((p) => p.id === found.projectId && p.userId === userId);
       if (!owns) return null;
     }
-    found.status = status;
+    if (patch.status) found.status = patch.status;
+    if (patch.staffNote !== undefined) found.staffNote = patch.staffNote || undefined;
+    if (patch.followUpAt !== undefined) found.followUpAt = patch.followUpAt || undefined;
     await writeJson(LEADS_FILE, leads);
     return found;
   });
