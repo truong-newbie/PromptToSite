@@ -223,6 +223,23 @@ export async function createProject(input: {
   return createdProj;
 }
 
+export async function duplicateProject(sourceId: string, userId: string): Promise<StoredProject | null> {
+  const source = await getProjectById(sourceId, userId);
+  if (!source) return null;
+  const clonedDoc: BlockDocumentV2 = JSON.parse(JSON.stringify(source.blockDoc || migrateConfigV1ToV2(source.config, source.industry)));
+  if (clonedDoc.marketing) {
+    delete clonedDoc.marketing.customSlug;
+  }
+  const clonedCfg: TemplateBlockConfig = JSON.parse(JSON.stringify(source.config));
+  return createProject({
+    userId,
+    name: `${source.name} (Bản sao)`.slice(0, 80),
+    industry: source.industry,
+    config: clonedCfg,
+    blockDoc: clonedDoc,
+  });
+}
+
 export async function renameProject(projectId: string, name: string, userId?: string): Promise<StoredProject | null> {
   const cleanName = name.trim().slice(0, 80);
   if (!cleanName) return null;

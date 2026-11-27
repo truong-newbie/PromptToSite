@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
+  Copy,
   ExternalLink,
   FolderKanban,
   Loader2,
@@ -148,6 +149,21 @@ export default function ProjectsPage() {
     } finally {
       setDeleting(false);
     }
+  };
+
+  const handleDuplicate = async (p: ProjectCardItem) => {
+    setQuotaError(null);
+    const res = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ duplicateFromId: p.id }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setQuotaError(d.error || "Không nhân bản được dự án.");
+      return;
+    }
+    await loadProjects();
   };
 
   return (
@@ -321,6 +337,14 @@ export default function ProjectsPage() {
                       </div>
                       {editingId !== p.id && (
                         <div className="flex items-center gap-1 flex-shrink-0">
+                          <button
+                            onClick={() => void handleDuplicate(p)}
+                            className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            title="Nhân bản dự án"
+                            aria-label="Nhân bản dự án"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => startRename(p)}
                             className="p-1.5 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

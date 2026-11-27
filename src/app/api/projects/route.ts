@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { assertCanCreateProject, getUsageSummary } from "@/lib/quota";
-import { createProject, deleteProject, getLeads, listProjects, renameProject } from "@/lib/store";
+import { createProject, deleteProject, duplicateProject, getLeads, listProjects, renameProject } from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { INDUSTRY_PRESETS } from "@/lib/blocks/template-engine";
 
@@ -46,6 +46,14 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (typeof body.duplicateFromId === "string" && body.duplicateFromId.trim()) {
+      const duplicated = await duplicateProject(body.duplicateFromId.trim(), user.id);
+      if (!duplicated) {
+        return NextResponse.json({ error: "Không tìm thấy dự án nguồn để nhân bản." }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, project: duplicated });
+    }
+
     const industry: IndustryType = body.industry in INDUSTRY_PRESETS ? body.industry : "spa";
     const name = String(body.name || INDUSTRY_PRESETS[industry].brandName).trim();
 

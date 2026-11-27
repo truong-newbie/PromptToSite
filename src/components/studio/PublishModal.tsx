@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Check, Copy, Download, ExternalLink, Loader2, TriangleAlert, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Check, Copy, Download, ExternalLink, Loader2, QrCode, TriangleAlert, X } from "lucide-react";
 
 export type PublishState =
   | { status: "loading" }
@@ -18,6 +18,8 @@ interface Props {
 export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Props) {
   const [copied, setCopied] = useState(false);
   const [qrFailed, setQrFailed] = useState(false);
+  const [utmSource, setUtmSource] = useState("");
+  const [utmCampaign, setUtmCampaign] = useState("");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -26,6 +28,40 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
   }, [onClose]);
 
   const isLocal = state.status === "done" && /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(state.url);
+
+  const shareUrl = useMemo(() => {
+    if (state.status !== "done") return "";
+    if (!utmSource) return state.url;
+    try {
+      const u = new URL(state.url);
+      u.searchParams.set("utm_source", utmSource);
+      u.searchParams.set("utm_medium", utmSource === "zalo" ? "social" : "cpc");
+      if (utmCampaign.trim()) u.searchParams.set("utm_campaign", utmCampaign.trim().slice(0, 60));
+      return u.toString();
+    } catch {
+      return state.url;
+    }
+  }, [state, utmSource, utmCampaign]);
+
+  const qrSrc = shareUrl
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=10&data=${encodeURIComponent(shareUrl)}`
+    : "";
+
+  const downloadQr = async () => {
+    if (!qrSrc) return;
+    try {
+      const res = await fetch(qrSrc);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = `PromptToSite_QR_${utmSource || "page"}.png`;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(qrSrc, "_blank", "noopener,noreferrer");
+    }
+  };
 
   const copy = async (url: string) => {
     try {
@@ -84,20 +120,48 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
             </div>
 
             <div className="rounded-2xl bg-slate-50 ring-1 ring-slate-200 p-4 space-y-3">
-              {!qrFailed && (
+              {!qrFailed && qrSrc && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(state.url)}`}
+                  src={qrSrc}
                   alt="Mã QR của trang"
                   onError={() => setQrFailed(true)}
                   className="w-36 h-36 mx-auto rounded-xl bg-white ring-1 ring-slate-200"
                 />
               )}
               <div className="flex gap-2">
-                <code className="flex-1 min-w-0 truncate text-left rounded-xl bg-white ring-1 ring-slate-200 px-3 py-2.5 text-xs font-mono text-blue-700">{state.url}</code>
-                <button onClick={() => copy(state.url)} className="btn-ghost px-3" aria-label="Sao chép liên kết">
+                <code className="flex-1 min-w-0 truncate text-left rounded-xl bg-white ring-1 ring-slate-200 px-3 py-2.5 text-xs font-mono text-blue-700">{shareUrl}</code>
+                <button onClick={() => copy(shareUrl)} className="btn-ghost px-3" aria-label="Sao chép liên kết">
                   {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                 </button>
+                {!qrFailed && (
+                  <button type="button" onClick={downloadQr} className="btn-ghost px-3" title="Tải ảnh QR (.png)" aria-label="Tải mã QR">
+                    <QrCode className="w-4 h-4 text-slate-600" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-left pt-1">
+                <select
+                  value={utmSource}
+                  onChange={(e) => setUtmSource(e.target.value)}
+                  aria-label="Nguồn chiến dịch UTM"
+                  className="field py-1.5 text-[11px] bg-white"
+                >
+                  <option value="">Link gốc (không UTM)</option>
+                  <option value="facebook">Facebook Ads</option>
+                  <option value="tiktok">TikTok Ads</option>
+                  <option value="zalo">Zalo OA / Chat</option>
+                  <option value="google">Google Ads</option>
+                </select>
+                <input
+                  value={utmCampaign}
+                  onChange={(e) => setUtmCampaign(e.target.value)}
+                  disabled={!utmSource}
+                  placeholder="Tên chiến dịch (vd: tet2026)"
+                  aria-label="Tên chiến dịch UTM"
+                  className="field py-1.5 text-[11px] bg-white disabled:opacity-50"
+                />
               </div>
               {isLocal && (
                 <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 text-left leading-relaxed">
@@ -107,7 +171,7 @@ export function PublishModal({ state, onClose, onExportZip, onCreateNewUrl }: Pr
             </div>
 
             <div className="flex gap-3">
-              <a href={state.url} target="_blank" rel="noreferrer" className="btn-primary flex-1 py-3 text-sm">
+              <a href={shareUrl} target="_blank" rel="noreferrer" className="btn-primary flex-1 py-3 text-sm">
                 <ExternalLink className="w-4 h-4" />
                 Mở trang
               </a>
