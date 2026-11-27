@@ -206,11 +206,27 @@ export function renderBlockDocumentHtml(doc: BlockDocumentV2, options?: RenderV2
       countdownEnabled: Boolean(marketing?.countdownEnabled && marketing?.countdownEndAt),
       countdownLabel: marketing?.countdownLabel || "Ưu đãi kết thúc sau",
       countdownEndAt: marketing?.countdownEndAt || "",
+      popupEnabled: Boolean(marketing?.popupEnabled),
+      popupTitle: marketing?.popupTitle || `Ưu đãi đặc biệt từ ${brandName}`,
+      popupOffer: marketing?.popupOffer || "Đăng ký ngay hôm nay để nhận tư vấn 1:1 và giữ suất ưu đãi tốt nhất.",
+      popupDelaySec: marketing?.popupDelaySec || 12,
+      socialToastEnabled: Boolean(marketing?.socialToastEnabled),
+      privacyUrl: options?.privacyUrl || "#orderSection",
     },
     runtime: {
       bodyEditClass: isEdit ? "edit-mode-active" : "",
       leadEndpointJs: jsLiteral(leadEndpoint),
       brandNameJs: jsLiteral(brandName),
+      abConfigJs: jsLiteral(
+        !isEdit && !options?.disablePixels && marketing?.abTestEnabled && marketing.abHeadlineB
+          ? {
+              enabled: true,
+              headlineB: marketing.abHeadlineB,
+              subheadlineB: marketing.abSubheadlineB || "",
+              primaryCtaB: marketing.abPrimaryCtaB || "",
+            }
+          : null
+      ),
       pixelSnippet,
     },
     blocksHtml,

@@ -30,6 +30,7 @@ export interface LeadAttribution {
   utmTerm?: string;
   referrer?: string;
   selectedPackage?: string;
+  abVariant?: "A" | "B";
 }
 
 export interface LeadSubmission {

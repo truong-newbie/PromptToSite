@@ -11,6 +11,31 @@ export interface MarketingConfig {
   ogTitle?: string;
   ogDescription?: string;
   ogImage?: string;
+  popupEnabled?: boolean;
+  popupTitle?: string;
+  popupOffer?: string;
+  popupDelaySec?: number;
+  socialToastEnabled?: boolean;
+  abTestEnabled?: boolean;
+  abHeadlineB?: string;
+  abSubheadlineB?: string;
+  abPrimaryCtaB?: string;
+}
+
+export function parseSafeVideoEmbedUrl(raw: unknown): string | undefined {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return undefined;
+  const ytMatch = s.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtube-nocookie\.com\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
+  );
+  if (ytMatch) {
+    return `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?rel=0`;
+  }
+  const vimeoMatch = s.match(/(?:vimeo\.com\/|player\.vimeo\.com\/video\/)(\d{6,12})/i);
+  if (vimeoMatch) {
+    return `https://player.vimeo.com/video/${vimeoMatch[1]}`;
+  }
+  return undefined;
 }
 
 export const SLUG_HEX_RE = /^[a-f0-9]{8}$/;
@@ -124,6 +149,18 @@ export function normalizeMarketingConfig(raw: unknown): MarketingConfig | undefi
   const ogImgRaw = typeof obj.ogImage === "string" ? obj.ogImage.trim() : "";
   const ogImage = /^https:\/\/\S{4,480}$/i.test(ogImgRaw) ? ogImgRaw : undefined;
 
+  const popupEnabled = Boolean(obj.popupEnabled);
+  const popupTitle = safeShort(obj.popupTitle, 90);
+  const popupOffer = safeShort(obj.popupOffer, 180);
+  const rawDelay = Number(obj.popupDelaySec);
+  const popupDelaySec = Number.isFinite(rawDelay) ? Math.min(60, Math.max(3, Math.round(rawDelay))) : 12;
+  const socialToastEnabled = Boolean(obj.socialToastEnabled);
+
+  const abTestEnabled = Boolean(obj.abTestEnabled);
+  const abHeadlineB = safeShort(obj.abHeadlineB, 140);
+  const abSubheadlineB = safeShort(obj.abSubheadlineB, 280);
+  const abPrimaryCtaB = safeShort(obj.abPrimaryCtaB, 50);
+
   const out: MarketingConfig = {
     ...(customSlug ? { customSlug } : {}),
     ...(metaPixelId ? { metaPixelId } : {}),
@@ -135,6 +172,16 @@ export function normalizeMarketingConfig(raw: unknown): MarketingConfig | undefi
     ...(ogTitle ? { ogTitle } : {}),
     ...(ogDescription ? { ogDescription } : {}),
     ...(ogImage ? { ogImage } : {}),
+    ...(popupEnabled ? { popupEnabled: true, popupDelaySec, ...(popupTitle ? { popupTitle } : {}), ...(popupOffer ? { popupOffer } : {}) } : {}),
+    ...(socialToastEnabled ? { socialToastEnabled: true } : {}),
+    ...(abTestEnabled && abHeadlineB
+      ? {
+          abTestEnabled: true,
+          abHeadlineB,
+          ...(abSubheadlineB ? { abSubheadlineB } : {}),
+          ...(abPrimaryCtaB ? { abPrimaryCtaB } : {}),
+        }
+      : {}),
   };
 
   return Object.keys(out).length > 0 ? out : undefined;

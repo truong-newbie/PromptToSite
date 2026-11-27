@@ -42,6 +42,15 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
   const [ogTitle, setOgTitle] = useState(marketing?.ogTitle || "");
   const [ogDescription, setOgDescription] = useState(marketing?.ogDescription || "");
   const [ogImage, setOgImage] = useState(marketing?.ogImage || "");
+  const [popupEnabled, setPopupEnabled] = useState(Boolean(marketing?.popupEnabled));
+  const [popupTitle, setPopupTitle] = useState(marketing?.popupTitle || "");
+  const [popupOffer, setPopupOffer] = useState(marketing?.popupOffer || "");
+  const [popupDelaySec, setPopupDelaySec] = useState(String(marketing?.popupDelaySec ?? 12));
+  const [socialToastEnabled, setSocialToastEnabled] = useState(Boolean(marketing?.socialToastEnabled));
+  const [abTestEnabled, setAbTestEnabled] = useState(Boolean(marketing?.abTestEnabled));
+  const [abHeadlineB, setAbHeadlineB] = useState(marketing?.abHeadlineB || "");
+  const [abSubheadlineB, setAbSubheadlineB] = useState(marketing?.abSubheadlineB || "");
+  const [abPrimaryCtaB, setAbPrimaryCtaB] = useState(marketing?.abPrimaryCtaB || "");
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -57,6 +66,15 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
     setOgTitle(marketing?.ogTitle || "");
     setOgDescription(marketing?.ogDescription || "");
     setOgImage(marketing?.ogImage || "");
+    setPopupEnabled(Boolean(marketing?.popupEnabled));
+    setPopupTitle(marketing?.popupTitle || "");
+    setPopupOffer(marketing?.popupOffer || "");
+    setPopupDelaySec(String(marketing?.popupDelaySec ?? 12));
+    setSocialToastEnabled(Boolean(marketing?.socialToastEnabled));
+    setAbTestEnabled(Boolean(marketing?.abTestEnabled));
+    setAbHeadlineB(marketing?.abHeadlineB || "");
+    setAbSubheadlineB(marketing?.abSubheadlineB || "");
+    setAbPrimaryCtaB(marketing?.abPrimaryCtaB || "");
   }, [marketing]);
 
   const handleSave = () => {
@@ -95,6 +113,10 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
       setStatusMsg({ ok: false, text: "Ảnh OpenGraph phải bắt đầu bằng https://." });
       return;
     }
+    if (abTestEnabled && !abHeadlineB.trim()) {
+      setStatusMsg({ ok: false, text: "Vui lòng nhập Tiêu đề Bản B khi bật thử nghiệm A/B." });
+      return;
+    }
 
     const normalized = normalizeMarketingConfig({
       customSlug: cleanedSlug || undefined,
@@ -109,6 +131,15 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
       ogTitle: ogTitle.trim() || undefined,
       ogDescription: ogDescription.trim() || undefined,
       ogImage: ogImage.trim() || undefined,
+      popupEnabled,
+      popupTitle: popupTitle.trim() || undefined,
+      popupOffer: popupOffer.trim() || undefined,
+      popupDelaySec: Number(popupDelaySec) || 12,
+      socialToastEnabled,
+      abTestEnabled,
+      abHeadlineB: abHeadlineB.trim() || undefined,
+      abSubheadlineB: abSubheadlineB.trim() || undefined,
+      abPrimaryCtaB: abPrimaryCtaB.trim() || undefined,
     });
 
     onSaveMarketing(normalized);
@@ -304,6 +335,87 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
                 <p className="text-[10px] font-mono text-slate-400">prompt-to-site-ruby.vercel.app/s/{previewSlug}</p>
                 <p className="font-bold text-slate-900 truncate">{ogTitle || brandName}</p>
                 <p className="text-slate-600 line-clamp-2">{ogDescription || "Mô tả trang bán hàng..."}</p>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+            <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <span>Bật Popup ưu đãi (sau vài giây / định rời trang)</span>
+              <input
+                type="checkbox"
+                checked={popupEnabled}
+                onChange={(e) => setPopupEnabled(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+            </label>
+            {popupEnabled && (
+              <div className="space-y-2 pt-1">
+                <input
+                  value={popupTitle}
+                  onChange={(e) => setPopupTitle(e.target.value)}
+                  placeholder={`Tiêu đề Popup (mặc định: Ưu đãi từ ${brandName})`}
+                  className="field text-xs"
+                />
+                <input
+                  value={popupOffer}
+                  onChange={(e) => setPopupOffer(e.target.value)}
+                  placeholder="Nội dung ưu đãi (VD: Giảm 20% khi đặt hẹn hôm nay)"
+                  className="field text-xs"
+                />
+                <input
+                  type="number"
+                  min={3}
+                  max={60}
+                  value={popupDelaySec}
+                  onChange={(e) => setPopupDelaySec(e.target.value)}
+                  placeholder="Số giây chờ (mặc định 12)"
+                  aria-label="Số giây chờ hiện Popup"
+                  className="field text-xs"
+                />
+              </div>
+            )}
+            <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer pt-1 border-t border-slate-200/70">
+              <span>Bật Social Proof Toast (khách vừa đăng ký)</span>
+              <input
+                type="checkbox"
+                checked={socialToastEnabled}
+                onChange={(e) => setSocialToastEnabled(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+            </label>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+            <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <span>Thử nghiệm A/B Hero (50% khách thấy Bản B)</span>
+              <input
+                type="checkbox"
+                checked={abTestEnabled}
+                onChange={(e) => setAbTestEnabled(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+            </label>
+            {abTestEnabled && (
+              <div className="space-y-2 pt-1">
+                <input
+                  value={abHeadlineB}
+                  onChange={(e) => setAbHeadlineB(e.target.value)}
+                  placeholder="Tiêu đề Hero Bản B (bắt buộc)"
+                  className="field text-xs"
+                />
+                <input
+                  value={abSubheadlineB}
+                  onChange={(e) => setAbSubheadlineB(e.target.value)}
+                  placeholder="Mô tả phụ Bản B (tùy chọn)"
+                  className="field text-xs"
+                />
+                <input
+                  value={abPrimaryCtaB}
+                  onChange={(e) => setAbPrimaryCtaB(e.target.value)}
+                  placeholder="Nút CTA Bản B (VD: Nhận Ưu Đãi Ngay)"
+                  className="field text-xs"
+                />
               </div>
             )}
           </div>

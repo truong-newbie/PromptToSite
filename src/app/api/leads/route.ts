@@ -89,6 +89,7 @@ export async function POST(req: Request) {
           ...(pickAttr("utmTerm") ? { utmTerm: pickAttr("utmTerm") } : {}),
           ...(pickAttr("referrer", 200) ? { referrer: pickAttr("referrer", 200) } : {}),
           ...(pickAttr("selectedPackage") ? { selectedPackage: pickAttr("selectedPackage") } : {}),
+          ...(rawAttr.abVariant === "A" || rawAttr.abVariant === "B" ? { abVariant: rawAttr.abVariant as "A" | "B" } : {}),
         }
       : undefined;
 

@@ -15,6 +15,7 @@ function extractAttribution(data: unknown): LeadAttribution | undefined {
     ...(pick("utmTerm") ? { utmTerm: pick("utmTerm") } : {}),
     ...(pick("referrer", 200) ? { referrer: pick("referrer", 200) } : {}),
     ...(pick("selectedPackage") ? { selectedPackage: pick("selectedPackage") } : {}),
+    ...(raw.abVariant === "A" || raw.abVariant === "B" ? { abVariant: raw.abVariant } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
 }
