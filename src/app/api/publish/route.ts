@@ -8,6 +8,7 @@ import {
   normalizeConfig,
 } from "@/lib/blocks/template-engine";
 import { deletePublished, getSite, logModerationFlag, resolvePublishSlug, savePublished } from "@/lib/store";
+import { hasDatabaseUrl } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { shouldHidePlatformBadge } from "@/lib/quota";
 import { moderateLandingPage } from "@/lib/moderation";
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
     const body = await req.json();
-    if (!body.projectId || body.projectId === "proj_default") {
+    if (!body.projectId || (hasDatabaseUrl() && body.projectId === "proj_default")) {
       return NextResponse.json({ error: "Dự án chưa sẵn sàng. Vui lòng đợi Studio khởi tạo dự án." }, { status: 400 });
     }
     const currentSite = await getSite(body.projectId, user.id);

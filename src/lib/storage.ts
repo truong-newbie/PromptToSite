@@ -42,9 +42,8 @@ async function putObjectR2(key: string, body: Buffer, contentType: string, cache
   const service = "s3";
   const payloadHash = sha256Hex(body);
 
-  const cacheHeader = cacheControl ? `x-amz-meta-cache-control:${cacheControl}\n` : "";
-  const canonicalHeaders = `host:${targetUrl.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n${cacheHeader}`;
-  const signedHeaders = `host;x-amz-content-sha256;x-amz-date${cacheControl ? ";x-amz-meta-cache-control" : ""}`;
+  const canonicalHeaders = `${cacheControl ? `cache-control:${cacheControl}\n` : ""}host:${targetUrl.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = `${cacheControl ? "cache-control;" : ""}host;x-amz-content-sha256;x-amz-date`;
   const canonicalRequest = [
     "PUT",
     targetUrl.pathname,
@@ -69,7 +68,7 @@ async function putObjectR2(key: string, body: Buffer, contentType: string, cache
     method: "PUT",
     headers: {
       "Content-Type": contentType,
-      ...(cacheControl ? { "x-amz-meta-cache-control": cacheControl } : {}),
+      ...(cacheControl ? { "Cache-Control": cacheControl } : {}),
       "x-amz-date": amzDate,
       "x-amz-content-sha256": payloadHash,
       Authorization: authHeader,
