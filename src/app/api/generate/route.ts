@@ -69,19 +69,28 @@ type AiCredentials = {
 } | null;
 
 function resolveAiCredentials(requestedProvider: string, userApiKey: string): AiCredentials {
-  if (userApiKey && (requestedProvider === "gemini" || requestedProvider === "openai")) {
+  if (requestedProvider === "gemini" || requestedProvider === "openai") {
+    if (!userApiKey) return null;
     return { provider: requestedProvider, apiKey: userApiKey, aiMode: "byok", isSystemKey: false };
   }
   if (requestedProvider === "mock") return null;
-  if (requestedProvider === "auto" || requestedProvider === "gemini") {
-    const key = process.env.GEMINI_API_KEY?.trim();
-    if (key) return { provider: "gemini", apiKey: key, aiMode: "system", isSystemKey: true };
-  }
-  if (requestedProvider === "auto" || requestedProvider === "openai") {
-    const key = process.env.OPENAI_API_KEY?.trim();
-    if (key) return { provider: "openai", apiKey: key, aiMode: "system", isSystemKey: true };
+  if (requestedProvider === "auto") {
+    const geminiKey = process.env.GEMINI_API_KEY?.trim();
+    if (geminiKey) return { provider: "gemini", apiKey: geminiKey, aiMode: "system", isSystemKey: true };
+    const openaiKey = process.env.OPENAI_API_KEY?.trim();
+    if (openaiKey) return { provider: "openai", apiKey: openaiKey, aiMode: "system", isSystemKey: true };
   }
   return null;
+}
+
+function defaultFallbackMessage(requestedProvider: string): string {
+  if (requestedProvider === "gemini" || requestedProvider === "openai") {
+    return "Chưa nhập API key BYOK nên đã dùng Smart Engine miễn phí.";
+  }
+  if (requestedProvider === "mock") {
+    return "Đang dùng chế độ Smart Engine miễn phí.";
+  }
+  return "Máy chủ chưa cấu hình AI hệ thống. Đã dùng Smart Engine miễn phí.";
 }
 
 function llmHttpSucceeded(error: unknown): boolean {
@@ -185,19 +194,15 @@ export async function POST(req: Request) {
     const rl = await checkRateLimit(`generate:${user.id}`, 10, 60);
     if (rl.limited) return NextResponse.json({ error: "Bạn đang gọi AI quá nhanh. Vui lòng thử lại sau.", upgradeRequired: false }, { status: 429 });
 
-    const credentials = resolveAiCredentials(provider, apiKey);
+    let credentials = resolveAiCredentials(provider, apiKey);
+    let upgradeRequired = false;
+    let quotaFallbackReason: string | undefined;
     if (credentials?.isSystemKey) {
       const reserved = await reserveAiUsage(user.id);
       if (!reserved) {
-        const specific = provider === "gemini" || provider === "openai";
-        return NextResponse.json({
-          success: true,
-          aiMode: "smart-engine",
-          creditCharged: false,
-          upgradeRequired: true,
-          fallbackReason: "Bạn đã hết lượt AI hệ thống. Đã chuyển sang Smart Engine.",
-          provider: "smart-template-engine",
-        }, { status: specific ? 402 : 200 });
+        credentials = null;
+        upgradeRequired = true;
+        quotaFallbackReason = "Bạn đã hết lượt AI hệ thống trong tháng. Đã chuyển sang Smart Engine miễn phí.";
       }
     }
 
@@ -245,7 +250,7 @@ export async function POST(req: Request) {
           fallbackReason = "AI hệ thống tạm thời không khả dụng. Đã cập nhật khối bằng Smart Engine.";
         }
       } else {
-        fallbackReason = "Máy chủ chưa cấu hình AI hệ thống hoặc bạn chọn chế độ miễn phí. Đã dùng Smart Engine.";
+        fallbackReason = quotaFallbackReason || defaultFallbackMessage(provider);
       }
 
       if (!nextProps) {
@@ -261,6 +266,7 @@ export async function POST(req: Request) {
         provider: usedProvider,
         aiMode,
         creditCharged,
+        upgradeRequired,
         fallbackReason,
         industry,
         config,
@@ -297,7 +303,7 @@ export async function POST(req: Request) {
         fallbackReason = "AI hệ thống tạm thời không khả dụng. Đã chuyển sang Smart Engine.";
       }
     } else {
-      fallbackReason = "Máy chủ chưa cấu hình AI hệ thống hoặc bạn chọn chế độ miễn phí. Đã dùng Smart Engine.";
+      fallbackReason = quotaFallbackReason || defaultFallbackMessage(provider);
     }
 
     if (!config) {
@@ -333,6 +339,7 @@ export async function POST(req: Request) {
       provider: usedProvider,
       aiMode,
       creditCharged,
+      upgradeRequired,
       fallbackReason,
       industry,
       config,
