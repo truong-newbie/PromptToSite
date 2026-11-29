@@ -168,7 +168,7 @@ export async function POST(req: Request) {
       shellHtml: out.shellHtml,
       ...(issuedStageToken ? { stageToken: issuedStageToken } : {}),
       provider: out.provider || "smart-template-engine",
-      aiMode: apiKey ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
+      aiMode: isByok ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
       creditCharged: reservedCredit,
       upgradeRequired,
       fallbackReason: quotaFallbackReason || out.notice,

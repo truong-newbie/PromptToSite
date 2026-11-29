@@ -573,14 +573,20 @@ export default function StudioPage() {
     const waitIframeReady = () =>
       new Promise<void>((resolve) => {
         let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const finish = () => {
           if (settled) return;
           settled = true;
-          iframeLoadedResolveRef.current = null;
+          if (timer) clearTimeout(timer);
+          ac.signal.removeEventListener("abort", finish);
+          if (iframeLoadedResolveRef.current === finish) {
+            iframeLoadedResolveRef.current = null;
+          }
           resolve();
         };
         iframeLoadedResolveRef.current = finish;
-        setTimeout(finish, 2500);
+        ac.signal.addEventListener("abort", finish, { once: true });
+        timer = setTimeout(finish, 2500);
       });
 
     try {
@@ -1320,7 +1326,7 @@ export default function StudioPage() {
                         <button
                           key={chip.label}
                           type="button"
-                          disabled={isBusy}
+                          disabled={isBusy || generating}
                           onClick={async () => {
                             await handleAiPatchBlock(aiBarBlockId, chip.prompt, chip.action);
                           }}
@@ -1334,8 +1340,9 @@ export default function StudioPage() {
                       className="flex gap-1.5"
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        if (!aiBarPrompt.trim() || isBusy) return;
-                        await handleAiPatchBlock(aiBarBlockId, aiBarPrompt.trim());
+                        const trimmed = aiBarPrompt.trim();
+                        if (!trimmed || isBusy || generating) return;
+                        await handleAiPatchBlock(aiBarBlockId, trimmed);
                         setAiBarPrompt("");
                       }}
                     >
@@ -1351,7 +1358,7 @@ export default function StudioPage() {
                       />
                       <button
                         type="submit"
-                        disabled={isBusy || !aiBarPrompt.trim()}
+                        disabled={isBusy || generating || !aiBarPrompt.trim()}
                         className="btn-primary px-3 py-1.5 text-xs font-bold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {isBusy ? "Đang sửa..." : "Áp dụng"}
@@ -1371,6 +1378,20 @@ export default function StudioPage() {
                 className="w-full h-full border-0"
                 sandbox="allow-scripts allow-forms allow-same-origin"
               />
+
+              {generating && step > 0 && (
+                <div className="lg:hidden absolute bottom-4 right-4 z-30 flex items-center gap-2 bg-slate-900/95 text-white px-3 py-2 rounded-full shadow-xl border border-white/15 animate-pop">
+                  <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+                  <span className="text-[11px] font-semibold">Đang dựng bước {Math.min(step + 1, 3)}/3</span>
+                  <button
+                    type="button"
+                    onClick={handleStopGenerate}
+                    className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Dừng
+                  </button>
+                </div>
+              )}
 
               {generating && step === 0 && (
                 <div className="absolute inset-0 bg-white/85 backdrop-blur-sm p-4 sm:p-8 space-y-6 animate-pop">

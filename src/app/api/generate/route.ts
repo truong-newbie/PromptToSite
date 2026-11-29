@@ -146,7 +146,14 @@ export async function POST(req: Request) {
       });
     }
 
-    if (mode === "patch_block" && isBlockDocumentV2(body.blockDoc) && typeof body.targetBlockId === "string") {
+    if (mode === "patch_block") {
+      if (!isBlockDocumentV2(body.blockDoc) || typeof body.targetBlockId !== "string" || !body.targetBlockId.trim()) {
+        if (reservedCredit) {
+          await refundAiUsage(user.id).catch(() => {});
+          reservedCredit = false;
+        }
+        return NextResponse.json({ error: "Thiếu blockDoc hoặc targetBlockId hợp lệ cho chế độ patch_block." }, { status: 400 });
+      }
       const quickAction = typeof body.quickAction === "string" ? body.quickAction.trim() : undefined;
       const out = await patchBlockViaHarness(user.id, {
         blockDoc: body.blockDoc,
@@ -154,7 +161,7 @@ export async function POST(req: Request) {
         prompt,
         ...(quickAction ? { quickAction } : {}),
         provider: effectiveProvider,
-        userApiKey: apiKey,
+        userApiKey: isByok ? apiKey : "",
       });
       if (reservedCredit && out.provider === "smart-template-engine") {
         await refundAiUsage(user.id);
@@ -165,7 +172,7 @@ export async function POST(req: Request) {
         mode: "patch_block",
         patchedBlockId: body.targetBlockId,
         provider: out.provider || "smart-template-engine",
-        aiMode: apiKey ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
+        aiMode: isByok ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
         creditCharged: reservedCredit,
         upgradeRequired,
         fallbackReason: quotaFallbackReason,
@@ -181,7 +188,7 @@ export async function POST(req: Request) {
       prompt,
       industry: explicitIndustry,
       provider: effectiveProvider,
-      userApiKey: apiKey,
+      userApiKey: isByok ? apiKey : "",
       brandHint: typeof body.brandName === "string" ? body.brandName : undefined,
       imageData,
     });
@@ -194,7 +201,7 @@ export async function POST(req: Request) {
       success: true,
       mode: "full",
       provider: out.provider || "smart-template-engine",
-      aiMode: apiKey ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
+      aiMode: isByok ? "byok" : out.provider === "smart-template-engine" ? "smart-engine" : "system",
       creditCharged: reservedCredit,
       upgradeRequired,
       fallbackReason: quotaFallbackReason || out.notice,
