@@ -24,6 +24,7 @@ interface Props {
   brandName?: string;
   publishedSlug?: string;
   onBackToEditor?: () => void;
+  onDomainChange?: (domain: string | undefined, status: "pending" | "verified" | "active") => void;
   onSaveMarketing?: (next: MarketingConfig | undefined) => void;
 }
 
@@ -46,7 +47,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">{children}</label>
 );
 
-export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onBackToEditor, onSaveMarketing }: Props) {
+export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onBackToEditor, onDomainChange, onSaveMarketing }: Props) {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("domain");
   const [origin, setOrigin] = useState("http://localhost:3000");
   const [copied, setCopied] = useState<string | null>(null);
@@ -1151,6 +1152,7 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
               setDomainStatus(d.domainStatus || "pending");
               setDnsRecord(d.dnsRecord || null);
               setDomainVerification(Array.isArray(d.verification) ? d.verification : []);
+              onDomainChange?.(d.customDomain || undefined, d.domainStatus || "pending");
               setDomainMsg({
                 ok: true,
                 text: "Đã đăng ký tên miền. Hãy thêm đúng 1 bản ghi DNS bên dưới rồi bấm Kiểm tra & Kích hoạt.",
@@ -1245,12 +1247,17 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
                   if (Array.isArray(d.verification)) setDomainVerification(d.verification);
                   if (d.dnsRecord) setDnsRecord(d.dnsRecord);
                   if (!res.ok || !d.success) {
-                    if (d.domainStatus) setDomainStatus(d.domainStatus);
+                    if (d.domainStatus) {
+                      setDomainStatus(d.domainStatus);
+                      onDomainChange?.(customDomain || undefined, d.domainStatus);
+                    }
                     setDomainMsg({ ok: false, text: d.error || "Chưa xác minh được DNS." });
                     return;
                   }
-                  setDomainStatus(d.domainStatus || "active");
+                  const nextStatus = (d.domainStatus || "active") as "pending" | "verified" | "active";
+                  setDomainStatus(nextStatus);
                   setDomainVerification([]);
+                  onDomainChange?.(customDomain || undefined, nextStatus);
                   setDomainMsg({ ok: true, text: d.message || "Đã kích hoạt HTTPS thành công!" });
                 }}
                 className="flex-1 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
@@ -1283,6 +1290,7 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
                     setDnsRecord(null);
                     setDomainVerification([]);
                     setDomainStatus("pending");
+                    onDomainChange?.(undefined, "pending");
                     setDomainMsg({ ok: true, text: "Đã gỡ tên miền khỏi dự án." });
                   }
                 }}

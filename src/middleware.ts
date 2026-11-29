@@ -89,6 +89,9 @@ export async function middleware(req: NextRequest) {
     const serveUrl = req.nextUrl.clone();
     serveUrl.pathname = "/api/domains/serve";
     serveUrl.searchParams.set("domain", incomingHost);
+    if (pathname === "/chinh-sach") {
+      serveUrl.searchParams.set("page", "privacy");
+    }
     return NextResponse.rewrite(serveUrl);
   }
 

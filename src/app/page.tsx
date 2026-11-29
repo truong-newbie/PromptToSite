@@ -565,8 +565,20 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Máy chủ từ chối yêu cầu");
-      if (data.slug) setSiteMeta((prev) => ({ ...prev, publishedSlug: data.slug }));
-      setPublish({ status: "done", url: data.url, updatedExisting: Boolean(data.updatedExisting) });
+      if (data.slug) {
+        setSiteMeta((prev) => ({
+          ...prev,
+          publishedSlug: data.slug,
+          ...(data.customDomain ? { customDomain: data.customDomain, domainStatus: "active" } : {}),
+        }));
+      }
+      setPublish({
+        status: "done",
+        url: data.url,
+        fallbackUrl: data.fallbackUrl,
+        customDomain: data.customDomain,
+        updatedExisting: Boolean(data.updatedExisting),
+      });
       confetti({ particleCount: 100, spread: 90, origin: { y: 0.4 } });
     } catch (err: any) {
       setPublish({ status: "error", message: err?.message || "Vui lòng thử lại." });
@@ -874,6 +886,9 @@ export default function StudioPage() {
               onBackToEditor={() => {
                 setTab("chat");
                 setMobileView("preview");
+              }}
+              onDomainChange={(customDomain, domainStatus) => {
+                setSiteMeta((prev) => ({ ...prev, customDomain, domainStatus }));
               }}
               onSaveMarketing={(nextMarketing) => {
                 const nextDoc = { ...blockDoc };

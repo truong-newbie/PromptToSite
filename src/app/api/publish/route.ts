@@ -78,10 +78,22 @@ export async function POST(req: Request) {
     if ((body.createNewUrl === true || requestedCustomSlug) && currentSite?.publishedSlug && currentSite.publishedSlug !== slug) {
       await deletePublished(currentSite.publishedSlug, body.projectId);
     }
-    const origin = (process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(req.url).origin).replace(/\/$/, "");
-    const canonicalUrl = `${origin}/s/${slug}`;
+    const fwdHost = req.headers.get("x-vercel-forwarded-host") || req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const fwdProto = req.headers.get("x-forwarded-proto") || "https";
+    const isLocalHost = (val: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(val) || /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(val);
+    const reqOrigin = fwdHost ? `${isLocalHost(fwdHost) ? "http" : fwdProto}://${fwdHost}` : new URL(req.url).origin;
+    const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+    const origin = (envUrl && !isLocalHost(envUrl) ? envUrl : !isLocalHost(reqOrigin) ? reqOrigin : envUrl || reqOrigin).replace(/\/$/, "");
+
+    const hasActiveCustomDomain = Boolean(
+      currentSite?.customDomain && (currentSite.domainStatus === "verified" || currentSite.domainStatus === "active")
+    );
+    const activeCustomDomain = hasActiveCustomDomain ? currentSite!.customDomain! : undefined;
+    const fallbackUrl = `${origin}/s/${slug}`;
+    const primaryUrl = activeCustomDomain ? `https://${activeCustomDomain}` : fallbackUrl;
+    const canonicalUrl = primaryUrl;
     const leadEndpoint = `/api/leads?site=${slug}`;
-    const privacyUrl = `/s/${slug}/chinh-sach`;
+    const privacyUrl = activeCustomDomain ? `/chinh-sach` : `/s/${slug}/chinh-sach`;
     const hidePlatformBadge = await shouldHidePlatformBadge(user.id);
 
     // Thử dựng bản tĩnh qua Go Native Harness (nếu đã cấu hình HARNESS_URL); fallback sang TS renderer
@@ -123,7 +135,16 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     });
 
-    return NextResponse.json({ success: true, slug, projectId, url: `${origin}/s/${slug}`, staticUrl, updatedExisting });
+    return NextResponse.json({
+      success: true,
+      slug,
+      projectId,
+      url: primaryUrl,
+      fallbackUrl: activeCustomDomain ? fallbackUrl : undefined,
+      customDomain: activeCustomDomain,
+      staticUrl,
+      updatedExisting,
+    });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Xuất bản thất bại" }, { status: 500 });
   }

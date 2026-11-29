@@ -6,7 +6,7 @@ import { Check, Copy, Download, ExternalLink, Loader2, Megaphone, QrCode, Sparkl
 export type PublishState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "done"; url: string; updatedExisting?: boolean };
+  | { status: "done"; url: string; fallbackUrl?: string; customDomain?: string; updatedExisting?: boolean };
 
 interface MarketingPost {
   channel: string;
@@ -170,6 +170,11 @@ export function PublishModal({ state, brandName, headline, discountText, onClose
               <h3 className="text-xl font-extrabold text-slate-900">
                 {state.updatedExisting ? "Đã cập nhật trang (giữ nguyên link cũ)" : "Đã xuất bản trang"}
               </h3>
+              {state.customDomain && (
+                <p className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                  Đang dùng tên miền riêng: {state.customDomain}
+                </p>
+              )}
               <p className="text-sm text-slate-500 mt-1">Khách điền form trên trang này sẽ được lưu vào CRM và báo về Telegram của bạn.</p>
             </div>
 
@@ -290,6 +295,21 @@ export function PublishModal({ state, brandName, headline, discountText, onClose
                   className="field py-1.5 text-[11px] bg-white disabled:opacity-50"
                 />
               </div>
+              {state.fallbackUrl && (
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 bg-white rounded-xl px-3 py-2 border border-slate-200/80 text-left">
+                  <span className="truncate">
+                    Link dự phòng: <span className="font-mono text-slate-700">{state.fallbackUrl}</span>
+                  </span>
+                  <a
+                    href={state.fallbackUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-blue-600 hover:underline flex-shrink-0"
+                  >
+                    Mở
+                  </a>
+                </div>
+              )}
               {isLocal && (
                 <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 text-left leading-relaxed">
                   Địa chỉ localhost chỉ mở được trên máy này. Hãy triển khai Studio lên máy chủ để quét mã QR bằng điện thoại.

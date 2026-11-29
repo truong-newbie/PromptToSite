@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getPublishedByCustomDomain } from "@/lib/store";
 import { buildPublishedCspForHtml, injectAnalyticsSnippet } from "@/lib/analytics-snippet";
+import { buildPrivacyPolicyHtml } from "@/lib/privacy-html";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,17 @@ export async function GET(req: NextRequest) {
     return new Response("Tên miền này chưa xuất bản trang hoặc chưa được xác minh.", {
       status: 404,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  if (req.nextUrl.searchParams.get("page") === "privacy") {
+    const privacyHtml = buildPrivacyPolicyHtml(site.brandName, "/");
+    return new Response(privacyHtml, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+      },
     });
   }
 
