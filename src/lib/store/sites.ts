@@ -113,22 +113,25 @@ export async function getPublished(slug: string): Promise<PublishedSite | null> 
   return stored;
 }
 
-export async function getPublishedByCustomDomain(domain: string): Promise<PublishedSite | null> {
+export async function inspectCustomDomainServe(domain: string): Promise<
+  | { ok: true; site: PublishedSite }
+  | { ok: false; reason: "no_db_on_prod" | "domain_not_attached" | "domain_not_verified" | "not_published"; domainStatus?: string }
+> {
   const clean = domain.trim().toLowerCase().replace(/:\d+$/, "");
   const noWww = clean.replace(/^www\./, "");
   const candidates = clean === noWww ? [clean] : [clean, noWww];
   const prisma = getPrisma();
   if (prisma) {
     const project = await prisma.project.findFirst({
-      where: {
-        customDomain: { in: candidates },
-        domainStatus: { in: ["verified", "active"] },
-      },
+      where: { customDomain: { in: candidates } },
     });
-    if (!project) return null;
+    if (!project) return { ok: false, reason: "domain_not_attached" };
+    if (project.domainStatus !== "verified" && project.domainStatus !== "active") {
+      return { ok: false, reason: "domain_not_verified", domainStatus: project.domainStatus };
+    }
     if (project.subdomain) {
       const site = await getPublished(project.subdomain);
-      if (site) return site;
+      if (site) return { ok: true, site };
     }
     const fallback = await prisma.publishedSite.findFirst({
       where: { projectId: project.id },
@@ -136,25 +139,37 @@ export async function getPublishedByCustomDomain(domain: string): Promise<Publis
     });
     if (fallback) {
       return {
-        slug: fallback.slug,
-        projectId: fallback.projectId || undefined,
-        html: fallback.html,
-        brandName: fallback.brandName,
-        createdAt: fallback.createdAt.toISOString(),
+        ok: true,
+        site: {
+          slug: fallback.slug,
+          projectId: fallback.projectId || undefined,
+          html: fallback.html,
+          brandName: fallback.brandName,
+          createdAt: fallback.createdAt.toISOString(),
+        },
       };
     }
-    return null;
+    return { ok: false, reason: "not_published", domainStatus: project.domainStatus };
   }
+
+  if (process.env.VERCEL === "1") {
+    return { ok: false, reason: "no_db_on_prod" };
+  }
+
   const projects = await listProjects();
-  const matched = projects.find(
-    (p) =>
-      p.customDomain &&
-      candidates.includes(p.customDomain.toLowerCase()) &&
-      (p.domainStatus === "verified" || p.domainStatus === "active") &&
-      p.publishedSlug
-  );
-  if (matched?.publishedSlug) {
-    return getPublished(matched.publishedSlug);
+  const project = projects.find((p) => p.customDomain && candidates.includes(p.customDomain.toLowerCase()));
+  if (!project) return { ok: false, reason: "domain_not_attached" };
+  if (project.domainStatus !== "verified" && project.domainStatus !== "active") {
+    return { ok: false, reason: "domain_not_verified", domainStatus: project.domainStatus };
   }
-  return null;
+  if (project.publishedSlug) {
+    const site = await getPublished(project.publishedSlug);
+    if (site) return { ok: true, site };
+  }
+  return { ok: false, reason: "not_published", domainStatus: project.domainStatus };
+}
+
+export async function getPublishedByCustomDomain(domain: string): Promise<PublishedSite | null> {
+  const res = await inspectCustomDomainServe(domain);
+  return res.ok ? res.site : null;
 }

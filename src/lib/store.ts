@@ -68,6 +68,7 @@ export {
   savePublished,
   getPublished,
   getPublishedByCustomDomain,
+  inspectCustomDomainServe,
   resolvePublishSlug,
   isSlugTakenByAnotherProject,
   deletePublished,
