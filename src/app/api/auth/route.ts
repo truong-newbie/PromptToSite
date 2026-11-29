@@ -9,6 +9,7 @@ import {
   setSessionCookie,
 } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { isAdminUser } from "@/lib/admin-auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import {
   PLAN_LIMITS,
@@ -36,6 +37,7 @@ export async function GET() {
   return NextResponse.json({
     authenticated: true,
     user,
+    isAdmin: isAdminUser(user),
     subscription,
     planInfo,
     systemAiEnabled: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),

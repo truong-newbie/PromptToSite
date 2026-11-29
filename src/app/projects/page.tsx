@@ -12,6 +12,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -53,6 +54,7 @@ export default function ProjectsPage() {
   const [savingRename, setSavingRename] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProjectCardItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     if (!deleteTarget) return;
@@ -86,6 +88,12 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     loadProjects();
+    fetch("/api/auth")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.isAdmin) setIsAdmin(true);
+      })
+      .catch(() => {});
   }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -168,24 +176,39 @@ export default function ProjectsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 overflow-x-hidden">
-      <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-40">
-        <Link href="/" className="flex items-center gap-3 group">
-          <PromptToSiteLogo className="w-9 h-9 group-hover:scale-105 transition-transform" />
-          <div>
+      <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-40">
+        <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group min-w-0">
+          <PromptToSiteLogo className="w-9 h-9 flex-shrink-0 group-hover:scale-105 transition-transform" />
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-slate-900 tracking-tight text-sm">
+              <span className="font-extrabold text-slate-900 tracking-tight text-sm whitespace-nowrap">
                 Prompt<span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-cyan-600">ToSite</span>
               </span>
-              <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+              <span className="hidden sm:inline-block text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
                 Workspace
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 font-medium">Quản lý các dự án Landing Page & khách hàng tiềm năng</p>
+            <p className="text-[11px] text-slate-400 font-medium hidden sm:block truncate">Quản lý các dự án Landing Page & khách hàng tiềm năng</p>
           </div>
         </Link>
-        <Link href="/" className="btn-primary px-4 py-2 text-xs">
-          Quay lại Web Studio
-        </Link>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {isAdmin && (
+            <Link
+              href="/admin"
+              aria-label="Trang quản trị Admin"
+              title="Mở trang quản trị Admin"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-700 whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="sm:hidden">Admin</span>
+              <span className="hidden sm:inline">Quản trị</span>
+            </Link>
+          )}
+          <Link href="/" className="btn-primary min-h-[38px] px-3.5 sm:px-4 py-2 text-xs whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <span className="sm:hidden">Web Studio</span>
+            <span className="hidden sm:inline">Quay lại Web Studio</span>
+          </Link>
+        </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
