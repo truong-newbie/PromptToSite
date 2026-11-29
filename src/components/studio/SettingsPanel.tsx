@@ -112,7 +112,7 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
     targetValue: string;
   } | null>(null);
   const [domainVerification, setDomainVerification] = useState<{ type: string; domain: string; value: string }[]>([]);
-  const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string; canTransfer?: boolean } | null>(null);
   const [savingDomain, setSavingDomain] = useState(false);
   const [verifyingDomain, setVerifyingDomain] = useState(false);
   const [removingDomain, setRemovingDomain] = useState(false);
@@ -292,7 +292,7 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
   }[] = [
     {
       id: "domain",
-      label: "Tên miền riêng & HTTPS",
+      label: "Tên miền riêng",
       shortDesc: "Gắn tên miền .vn/.com của riêng bạn",
       guideTitle: "Dùng tên miền thương hiệu của riêng bạn",
       guideDesc: "Thay vì gửi link dài mặc định, bạn có thể gắn tên miền riêng (như khuyenmai.shop.vn) để tăng độ tin cậy khi chạy quảng cáo. Hệ thống tự cấp chứng chỉ bảo mật HTTPS miễn phí.",
@@ -1145,7 +1145,7 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
               const d = await res.json();
               setSavingDomain(false);
               if (!res.ok || !d.success) {
-                setDomainMsg({ ok: false, text: d.error || "Không lưu được tên miền." });
+                setDomainMsg({ ok: false, text: d.error || "Không lưu được tên miền.", canTransfer: Boolean(d.canTransfer) });
                 return;
               }
               setCustomDomain(d.customDomain || "");
@@ -1304,9 +1304,44 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </div>
         )}
         {domainMsg && (
-          <p className={`text-[11px] font-semibold ${domainMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>
-            {domainMsg.text}
-          </p>
+          <div className="space-y-2">
+            <p className={`text-[11px] font-semibold ${domainMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>
+              {domainMsg.text}
+            </p>
+            {domainMsg.canTransfer && (
+              <button
+                type="button"
+                disabled={savingDomain}
+                onClick={async () => {
+                  setSavingDomain(true);
+                  setDomainMsg(null);
+                  const res = await fetch("/api/domains", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ projectId, domain: customDomain, forceTransfer: true }),
+                  });
+                  const d = await res.json();
+                  setSavingDomain(false);
+                  if (!res.ok || !d.success) {
+                    setDomainMsg({ ok: false, text: d.error || "Không chuyển được tên miền." });
+                    return;
+                  }
+                  setCustomDomain(d.customDomain || "");
+                  setDomainStatus(d.domainStatus || "pending");
+                  setDnsRecord(d.dnsRecord || null);
+                  setDomainVerification(Array.isArray(d.verification) ? d.verification : []);
+                  onDomainChange?.(d.customDomain || undefined, d.domainStatus || "pending");
+                  setDomainMsg({
+                    ok: true,
+                    text: "Đã chuyển tên miền sang dự án này! Hãy kiểm tra bản ghi DNS bên dưới rồi bấm Kiểm tra & Kích hoạt.",
+                  });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-bold transition disabled:opacity-50"
+              >
+                Chuyển tên miền sang dự án này ngay
+              </button>
+            )}
+          </div>
         )}
       </Section>
       )}

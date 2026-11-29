@@ -531,9 +531,12 @@ export async function setSite(
   return savedProj;
 }
 
-export async function isCustomDomainTaken(domain: string, excludeProjectId?: string): Promise<boolean> {
+export async function findCustomDomainOwner(
+  domain: string,
+  excludeProjectId?: string
+): Promise<{ projectId: string; name: string; userId: string | null; ownerEmail?: string | null } | null> {
   const clean = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  if (!clean) return false;
+  if (!clean) return null;
   const prisma = getPrisma();
   if (prisma) {
     const existing = await prisma.project.findFirst({
@@ -541,12 +544,24 @@ export async function isCustomDomainTaken(domain: string, excludeProjectId?: str
         customDomain: clean,
         ...(excludeProjectId ? { id: { not: excludeProjectId } } : {}),
       },
-      select: { id: true },
+      select: { id: true, name: true, userId: true, user: { select: { email: true } } },
     });
-    return Boolean(existing);
+    if (!existing) return null;
+    return {
+      projectId: existing.id,
+      name: existing.name,
+      userId: existing.userId,
+      ownerEmail: existing.user?.email || null,
+    };
   }
   const projects = await loadList<StoredProject>("projects", PROJECTS_FILE);
-  return projects.some((p) => p.customDomain?.toLowerCase() === clean && p.id !== excludeProjectId);
+  const hit = projects.find((p) => p.customDomain?.toLowerCase() === clean && p.id !== excludeProjectId);
+  if (!hit) return null;
+  return { projectId: hit.id, name: hit.name, userId: hit.userId };
+}
+
+export async function isCustomDomainTaken(domain: string, excludeProjectId?: string): Promise<boolean> {
+  return Boolean(await findCustomDomainOwner(domain, excludeProjectId));
 }
 
 export async function updateProjectCustomDomain(

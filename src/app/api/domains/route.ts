@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { isAdminUser } from "@/lib/admin-auth";
 import { assertCanAttachDomain } from "@/lib/quota";
-import { getProjectById, getSite, isCustomDomainTaken, updateProjectCustomDomain } from "@/lib/store";
+import { findCustomDomainOwner, getProjectById, getSite, updateProjectCustomDomain } from "@/lib/store";
 import {
   addDomainToVercel,
   analyzeDomainDnsInstruction,
@@ -73,8 +74,27 @@ export async function POST(req: Request) {
     if (!rawDomain || !DOMAIN_RE.test(rawDomain) || isReservedPlatformDomain(rawDomain)) {
       return NextResponse.json({ error: "Tên miền không hợp lệ hoặc thuộc tên miền hệ thống (ví dụ: khuyenmai.cuahang.vn)." }, { status: 400 });
     }
-    if (await isCustomDomainTaken(rawDomain, proj.projectId)) {
-      return NextResponse.json({ error: "Tên miền này đã được gắn cho một dự án khác." }, { status: 409 });
+    const existingOwner = await findCustomDomainOwner(rawDomain, proj.projectId);
+    if (existingOwner) {
+      const isSameUser = existingOwner.userId === user.id;
+      const isDemoProject = existingOwner.userId === "usr_demo" || existingOwner.ownerEmail === "demo@prompttosite.vn";
+      const canReclaim = isSameUser || isDemoProject || isAdminUser(user);
+      if (canReclaim && body.forceTransfer === true) {
+        await updateProjectCustomDomain(existingOwner.projectId, "", "pending");
+      } else if (canReclaim) {
+        return NextResponse.json(
+          {
+            error: isSameUser
+              ? `Tên miền này đang được gắn ở dự án "${existingOwner.name}" của bạn (trong database vẫn còn lưu từ trước).`
+              : `Tên miền này đang gắn ở dự án "${existingOwner.name}" (${existingOwner.ownerEmail || "dùng thử"}).`,
+            canTransfer: true,
+            conflictProjectName: existingOwner.name,
+          },
+          { status: 409 }
+        );
+      } else {
+        return NextResponse.json({ error: "Tên miền này đã được tài khoản khác sử dụng trên hệ thống." }, { status: 409 });
+      }
     }
 
     const prevDomain = proj.customDomain?.trim().toLowerCase();
