@@ -115,22 +115,41 @@ export async function getPublished(slug: string): Promise<PublishedSite | null> 
 
 export async function getPublishedByCustomDomain(domain: string): Promise<PublishedSite | null> {
   const clean = domain.trim().toLowerCase().replace(/:\d+$/, "");
+  const noWww = clean.replace(/^www\./, "");
+  const candidates = clean === noWww ? [clean] : [clean, noWww];
   const prisma = getPrisma();
   if (prisma) {
     const project = await prisma.project.findFirst({
       where: {
-        customDomain: clean,
+        customDomain: { in: candidates },
         domainStatus: { in: ["verified", "active"] },
-        subdomain: { not: null },
       },
     });
-    if (project?.subdomain) return getPublished(project.subdomain);
+    if (!project) return null;
+    if (project.subdomain) {
+      const site = await getPublished(project.subdomain);
+      if (site) return site;
+    }
+    const fallback = await prisma.publishedSite.findFirst({
+      where: { projectId: project.id },
+      orderBy: { updatedAt: "desc" },
+    });
+    if (fallback) {
+      return {
+        slug: fallback.slug,
+        projectId: fallback.projectId || undefined,
+        html: fallback.html,
+        brandName: fallback.brandName,
+        createdAt: fallback.createdAt.toISOString(),
+      };
+    }
     return null;
   }
   const projects = await listProjects();
   const matched = projects.find(
     (p) =>
-      p.customDomain?.toLowerCase() === clean &&
+      p.customDomain &&
+      candidates.includes(p.customDomain.toLowerCase()) &&
       (p.domainStatus === "verified" || p.domainStatus === "active") &&
       p.publishedSlug
   );

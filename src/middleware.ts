@@ -84,10 +84,11 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // 0. Phục vụ trang tĩnh nếu request đến từ Custom Domain đã trỏ về Vercel/Caddy
-  const incomingHost = req.headers.get("x-vercel-forwarded-host") || req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
-  if (!isPlatformHost(incomingHost) && !pathname.startsWith("/api/") && !pathname.startsWith("/_next") && !pathname.startsWith("/s/")) {
+  const incomingHost = (req.headers.get("x-vercel-forwarded-host") || req.headers.get("x-forwarded-host") || req.headers.get("host") || "").trim();
+  if (incomingHost && !isPlatformHost(incomingHost) && !pathname.startsWith("/api/") && !pathname.startsWith("/_next") && !pathname.startsWith("/s/") && !pathname.startsWith("/pay/")) {
     const serveUrl = req.nextUrl.clone();
     serveUrl.pathname = "/api/domains/serve";
+    serveUrl.searchParams.set("domain", incomingHost);
     return NextResponse.rewrite(serveUrl);
   }
 

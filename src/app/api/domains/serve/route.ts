@@ -5,7 +5,12 @@ import { buildPublishedCspForHtml, injectAnalyticsSnippet } from "@/lib/analytic
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const hostParam = req.headers.get("x-vercel-forwarded-host") || req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const hostParam =
+    req.nextUrl.searchParams.get("domain") ||
+    req.headers.get("x-vercel-forwarded-host") ||
+    req.headers.get("x-forwarded-host") ||
+    req.headers.get("host") ||
+    "";
   const domain = hostParam.trim().toLowerCase().replace(/:\d+$/, "");
   if (!domain) {
     return new Response("Không xác định được tên miền.", { status: 404 });
