@@ -1,10 +1,10 @@
 import {
   INDUSTRY_PRESETS,
   TemplateBlockConfig,
-  generateLandingPageHtml,
   migrateConfigV1ToV2,
   normalizeConfig,
 } from "@/lib/blocks/template-engine";
+import { isHarnessEnabled, renderHtmlViaHarness } from "@/lib/harness-client";
 import { IndustryType } from "@/lib/types";
 
 export interface IndustryTemplateItem {
@@ -205,9 +205,20 @@ export function getIndustryTemplateBySlug(slug: string): IndustryTemplateItem | 
   return INDUSTRY_TEMPLATES.find((t) => t.slug === slug);
 }
 
+const templateHtmlCache = new Map<string, string>();
+
 export function buildTemplatePayload(item: IndustryTemplateItem) {
   const config = normalizeConfig(item.config, INDUSTRY_PRESETS[item.industry]);
   const blockDocument = migrateConfigV1ToV2(config, item.industry);
-  const html = generateLandingPageHtml(blockDocument);
-  return { config, blockDocument, html };
+  return { config, blockDocument };
+}
+
+export async function renderTemplateHtml(item: IndustryTemplateItem): Promise<string> {
+  const cached = templateHtmlCache.get(item.slug);
+  if (cached) return cached;
+  if (!isHarnessEnabled()) return "";
+  const { blockDocument } = buildTemplatePayload(item);
+  const html = await renderHtmlViaHarness("system", blockDocument, { disablePixels: true });
+  templateHtmlCache.set(item.slug, html);
+  return html;
 }

@@ -5,12 +5,12 @@ import {
   INDUSTRY_PRESETS,
   TemplateBlockConfig,
   extractV1FromV2,
-  generateLandingPageHtml,
   isBlockDocumentV2,
   migrateConfigV1ToV2,
   normalizeBlockDocument,
   normalizeConfig,
 } from "../blocks/template-engine";
+import { isHarnessEnabled, renderHtmlViaHarness } from "../harness-client";
 import { getPrisma } from "../db";
 import {
   PROJECTS_FILE,
@@ -286,7 +286,9 @@ export async function deleteProject(projectId: string, userId?: string): Promise
 
 async function recordProjectVersion(project: StoredProject, promptHistory?: string): Promise<void> {
   const doc = project.blockDoc || migrateConfigV1ToV2(project.config, project.industry);
-  const html = generateLandingPageHtml(doc);
+  const html = isHarnessEnabled()
+    ? await renderHtmlViaHarness(project.userId || "system", doc, { disablePixels: true }).catch(() => "")
+    : "";
   const snapshotJson = serializeProjectThemeConfig(project.config, doc);
   const now = new Date();
   const prisma = getPrisma();

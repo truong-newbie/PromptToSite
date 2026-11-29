@@ -61,7 +61,6 @@ import {
   applyThemeFont,
   buildDocFromTemplatePreset,
   extractV1FromV2,
-  generateLandingPageHtml,
   isBlockDocumentV2,
   migrateConfigV1ToV2,
   moveBlock,
@@ -121,9 +120,10 @@ export default function StudioPage() {
   const [aiBarPrompt, setAiBarPrompt] = useState("");
   const [patchingBlockId, setPatchingBlockId] = useState<string | null>(null);
   // HTML nạp vào iframe. Chỉ đổi khi tạo/tải trang mới hoặc đổi bố cục, nên sửa text trực tiếp không làm iframe tải lại.
-  const [previewHtml, setPreviewHtml] = useState<string>(() =>
-    generateLandingPageHtml(migrateConfigV1ToV2(INDUSTRY_PRESETS.spa, "spa"), { disablePixels: true })
+  const [previewHtml, setPreviewHtml] = useState<string>(
+    "<!doctype html><html><body style='margin:0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;color:#64748b;font-size:14px'>Đang tải xem trước...</body></html>"
   );
+  const [renderNonce, setRenderNonce] = useState(1);
 
   const [generating, setGenerating] = useState(false);
   const [step, setStep] = useState(0);
@@ -164,7 +164,11 @@ export default function StudioPage() {
     const nextDoc = isBlockDocumentV2(cfgOrDoc) ? cfgOrDoc : migrateConfigV1ToV2(cfgOrDoc, ind);
     setBlockDoc(nextDoc);
     setIndustry(ind);
-    setPreviewHtml(html ?? generateLandingPageHtml(nextDoc, { disablePixels: true }));
+    if (html) {
+      setPreviewHtml(html);
+    } else {
+      setRenderNonce((n) => n + 1);
+    }
     setIsEditMode(false);
   }, []);
 
@@ -173,11 +177,11 @@ export default function StudioPage() {
       const next = updater(prev);
       setUndoStack((u) => [...u.slice(-49), prev]);
       setRedoStack([]);
-      if (reloadIframe) {
-        setPreviewHtml(generateLandingPageHtml(next, { disablePixels: true }));
-      }
       return next;
     });
+    if (reloadIframe) {
+      setRenderNonce((n) => n + 1);
+    }
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -186,9 +190,9 @@ export default function StudioPage() {
       const previous = u[u.length - 1];
       setBlockDoc((cur) => {
         setRedoStack((r) => [...r, cur]);
-        setPreviewHtml(generateLandingPageHtml(previous, { disablePixels: true }));
         return previous;
       });
+      setRenderNonce((n) => n + 1);
       setIsEditMode(false);
       showToast("Đã hoàn tác (Undo)");
       return u.slice(0, -1);
@@ -201,14 +205,42 @@ export default function StudioPage() {
       const nextDoc = r[r.length - 1];
       setBlockDoc((cur) => {
         setUndoStack((u) => [...u, cur]);
-        setPreviewHtml(generateLandingPageHtml(nextDoc, { disablePixels: true }));
         return nextDoc;
       });
+      setRenderNonce((n) => n + 1);
       setIsEditMode(false);
       showToast("Đã làm lại (Redo)");
       return r.slice(0, -1);
     });
   }, [showToast]);
+
+  // Đồng bộ HTML xem trước từ Go Harness qua /api/render (debounce 300ms + AbortController)
+  useEffect(() => {
+    if (renderNonce === 0) return;
+    const ac = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ blockDoc: latest.current.blockDoc, options: { disablePixels: true } }),
+          signal: ac.signal,
+        });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && typeof d.html === "string") {
+          setPreviewHtml(d.html);
+        } else if (res.status === 503) {
+          showToast(d.error || "Core Engine (Go Harness) chưa được kết nối.", "error");
+        }
+      } catch {
+        // Ignore aborted or transient fetch errors
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [renderNonce, showToast]);
 
   // Phím tắt Ctrl+Z / Ctrl+Shift+Z (ngoài ô nhập liệu) (B1)
   useEffect(() => {
@@ -539,9 +571,21 @@ export default function StudioPage() {
   };
 
   const handleExportZip = async () => {
-    const html = generateLandingPageHtml(blockDoc, { leadEndpoint: `${window.location.origin}/api/leads` });
+    const res = await fetch("/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blockDoc,
+        options: { leadEndpoint: `${window.location.origin}/api/leads`, disablePixels: true },
+      }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || typeof d.html !== "string") {
+      showToast(d.error || "Không thể xuất ZIP khi Core Engine chưa kết nối.", "error");
+      return;
+    }
     const zip = new JSZip();
-    zip.file("index.html", html);
+    zip.file("index.html", d.html);
     zip.file(
       "README.md",
       `# Mã nguồn Landing Page: ${blockDoc.theme.brandName}\n\nTạo bằng PromptToSite.\n\n- Mở index.html trực tiếp, hoặc tải lên bất kỳ hosting nào (Vercel, Netlify, cPanel).\n- Form đăng ký gửi dữ liệu về ${window.location.origin}/api/leads. Nếu bạn tự triển khai, hãy đổi địa chỉ này trong thẻ <script> cuối file.\n`

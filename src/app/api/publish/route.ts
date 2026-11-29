@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import {
   INDUSTRY_PRESETS,
-  generateLandingPageHtml,
   isBlockDocumentV2,
   migrateConfigV1ToV2,
   normalizeBlockDocument,
@@ -12,7 +11,12 @@ import { hasDatabaseUrl } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { shouldHidePlatformBadge } from "@/lib/quota";
 import { moderateLandingPage } from "@/lib/moderation";
-import { buildWorkspaceViaHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
+import {
+  HarnessCallError,
+  HarnessUnavailableError,
+  isHarnessEnabled,
+  renderHtmlViaHarness,
+} from "@/lib/harness-client";
 import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -96,34 +100,29 @@ export async function POST(req: Request) {
     const privacyUrl = activeCustomDomain ? `/chinh-sach` : `/s/${slug}/chinh-sach`;
     const hidePlatformBadge = await shouldHidePlatformBadge(user.id);
 
-    // Thử dựng bản tĩnh qua Go Native Harness (nếu đã cấu hình HARNESS_URL); fallback sang TS renderer
-    let html = "";
-    let staticUrl: string | undefined;
-    if (projectId !== "proj_default") {
-      await syncWorkspaceToHarness(user.id, projectId, blockDoc);
-      const harnessBuilt = await buildWorkspaceViaHarness(user.id, projectId, {
-        slug,
-        leadEndpoint,
-        privacyUrl,
-        hidePlatformBadge,
-      });
-      if (harnessBuilt) {
-        html = harnessBuilt.html;
-        staticUrl = harnessBuilt.publicUrl;
-      }
+    if (!isHarnessEnabled()) {
+      return NextResponse.json(
+        { error: "Core Engine (Go Harness) chưa được cấu hình để xuất bản trang." },
+        { status: 503 }
+      );
     }
 
-    if (!html) {
-      html = generateLandingPageHtml(blockDoc, { leadEndpoint, privacyUrl, hidePlatformBadge, canonicalUrl });
-      if (isR2Configured()) {
-        const uploaded = await uploadAssetObject(
-          `sites/${slug}/index.html`,
-          Buffer.from(html, "utf-8"),
-          "text/html; charset=utf-8",
-          { cacheControl: "no-cache, must-revalidate" }
-        );
-        staticUrl = uploaded.url;
-      }
+    const html = await renderHtmlViaHarness(user.id, blockDoc, {
+      leadEndpoint,
+      privacyUrl,
+      hidePlatformBadge,
+      canonicalUrl,
+    });
+
+    let staticUrl: string | undefined;
+    if (isR2Configured()) {
+      const uploaded = await uploadAssetObject(
+        `sites/${slug}/index.html`,
+        Buffer.from(html, "utf-8"),
+        "text/html; charset=utf-8",
+        { cacheControl: "no-cache, must-revalidate" }
+      );
+      staticUrl = uploaded.url;
     }
 
     await savePublished({
@@ -146,6 +145,12 @@ export async function POST(req: Request) {
       updatedExisting,
     });
   } catch (err: any) {
+    if (err instanceof HarnessUnavailableError) {
+      return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+    if (err instanceof HarnessCallError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     return NextResponse.json({ error: err?.message || "Xuất bản thất bại" }, { status: 500 });
   }
 }

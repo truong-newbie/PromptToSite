@@ -1,7 +1,5 @@
 import { IndustryType } from "../types";
-import { BlockDocumentV2 } from "./v2/types";
 import { isBlockDocumentV2, migrateConfigV1ToV2, normalizeBlockDocument, extractV1FromV2 } from "./v2/migrate";
-import { renderBlockDocumentHtml } from "./v2/renderer";
 
 export * from "./v2/types";
 export {
@@ -10,7 +8,6 @@ export {
   normalizeBlockDocument,
   extractV1FromV2,
 } from "./v2/migrate";
-export { renderBlockDocumentHtml, renderSingleBlockHtml } from "./v2/renderer";
 export {
   applyBlockFieldEdit,
   applyLegacyKeyEdit,
@@ -311,21 +308,4 @@ export interface GenerateOptions {
   canonicalUrl?: string;
   /** Tắt script Ads Pixel khi xem trước trong Studio để không làm nhiễu số liệu quảng cáo. */
   disablePixels?: boolean;
-}
-
-export function generateLandingPageHtml(
-  cfgOrDoc: TemplateBlockConfig | BlockDocumentV2,
-  options?: GenerateOptions
-): string {
-  const doc = isBlockDocumentV2(cfgOrDoc)
-    ? cfgOrDoc
-    : migrateConfigV1ToV2(cfgOrDoc, "general");
-  return renderBlockDocumentHtml(doc, {
-    editMode: options?.editMode,
-    leadEndpoint: options?.leadEndpoint,
-    privacyUrl: options?.privacyUrl,
-    hidePlatformBadge: options?.hidePlatformBadge,
-    canonicalUrl: options?.canonicalUrl,
-    disablePixels: options?.disablePixels,
-  });
 }

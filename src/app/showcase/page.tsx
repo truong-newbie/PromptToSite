@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { PageActionsBar } from "@/components/PageActionsBar";
 import { TemplateGalleryClient } from "@/components/showcase/TemplateGalleryClient";
-import { INDUSTRY_TEMPLATES, buildTemplatePayload } from "@/lib/templates/catalog";
+import { INDUSTRY_TEMPLATES, buildTemplatePayload, renderTemplateHtml } from "@/lib/templates/catalog";
 import { SITE_ORIGIN, getShowcaseMarkdown } from "@/lib/site-origin";
 import {
   ArrowRight,
@@ -48,23 +48,26 @@ const JSON_LD = [
   },
 ];
 
-export default function ShowcasePage() {
+export default async function ShowcasePage() {
   const markdownText = getShowcaseMarkdown(SITE_ORIGIN);
-  const templateCards = INDUSTRY_TEMPLATES.map((t) => {
-    const { config, html } = buildTemplatePayload(t);
-    return {
-      slug: t.slug,
-      title: t.title,
-      category: t.category,
-      tagline: t.tagline,
-      badge: t.badge,
-      highlightMetrics: t.highlightMetrics,
-      primaryColor: config.primaryColorHex,
-      accentColor: config.accentColorHex,
-      heroImage: config.heroImage,
-      previewHtml: html,
-    };
-  });
+  const templateCards = await Promise.all(
+    INDUSTRY_TEMPLATES.map(async (t) => {
+      const { config } = buildTemplatePayload(t);
+      const html = await renderTemplateHtml(t).catch(() => "");
+      return {
+        slug: t.slug,
+        title: t.title,
+        category: t.category,
+        tagline: t.tagline,
+        badge: t.badge,
+        highlightMetrics: t.highlightMetrics,
+        primaryColor: config.primaryColorHex,
+        accentColor: config.accentColorHex,
+        heroImage: config.heroImage,
+        previewHtml: html,
+      };
+    })
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans antialiased overflow-x-hidden selection:bg-blue-600 selection:text-white">

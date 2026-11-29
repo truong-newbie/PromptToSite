@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import {
   INDUSTRY_PRESETS,
   extractV1FromV2,
-  generateLandingPageHtml,
   migrateConfigV1ToV2,
   patchSingleBlockProps,
   reorderBlocks,
@@ -15,7 +14,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { moderateLandingPage } from "@/lib/moderation";
 import { applyLeadSoftCap, shouldHidePlatformBadge } from "@/lib/quota";
-import { isHarnessEnabled, proxyMcpToHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
+import { isHarnessEnabled, renderHtmlViaHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
 import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -208,7 +207,11 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
         await deletePublished(site.publishedSlug, site.projectId);
       }
-      const html = generateLandingPageHtml(config, {
+      if (!isHarnessEnabled()) {
+        return text("Core Engine (Go Harness) chưa được cấu hình.", true);
+      }
+      const doc = site?.blockDoc ?? migrateConfigV1ToV2(config, site?.industry ?? "spa");
+      const html = await renderHtmlViaHarness(userId, doc, {
         leadEndpoint: `/api/leads?site=${slug}`,
         privacyUrl: `/s/${slug}/chinh-sach`,
       });
@@ -304,8 +307,11 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
         await deletePublished(site.publishedSlug, site.projectId);
       }
+      if (!isHarnessEnabled()) {
+        return text("Core Engine (Go Harness) chưa được cấu hình.", true);
+      }
       const hidePlatformBadge = await shouldHidePlatformBadge(userId);
-      const html = generateLandingPageHtml(doc, {
+      const html = await renderHtmlViaHarness(userId, doc, {
         leadEndpoint: `/api/leads?site=${slug}`,
         privacyUrl: `/s/${slug}/chinh-sach`,
         hidePlatformBadge,
@@ -349,18 +355,6 @@ export async function POST(req: Request) {
     const rawBody = await req.text();
     const authHeader = req.headers.get("authorization") || "";
     const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
-
-    // Khi có Go Native Harness (HARNESS_URL) và client dùng Bearer token, chuyển tiếp sang Go Harness
-    if (isHarnessEnabled() && bearer) {
-      const proxied = await proxyMcpToHarness(rawBody, authHeader);
-      if (proxied) {
-        const txt = await proxied.text();
-        return new NextResponse(txt, {
-          status: proxied.status,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-    }
 
     const body = JSON.parse(rawBody);
     const { jsonrpc = "2.0", id: rid, method, params } = body;

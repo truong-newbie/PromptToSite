@@ -1,4 +1,5 @@
-import { INDUSTRY_PRESETS, generateLandingPageHtml } from "@/lib/blocks/template-engine";
+import { INDUSTRY_PRESETS, migrateConfigV1ToV2 } from "@/lib/blocks/template-engine";
+import { isHarnessEnabled, renderHtmlViaHarness } from "@/lib/harness-client";
 import { getSite } from "@/lib/store";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -10,9 +11,13 @@ export async function GET(req: Request) {
   if (!user) {
     return new Response("Vui lòng đăng nhập.", { status: 401 });
   }
+  if (!isHarnessEnabled()) {
+    return new Response("Core Engine (Go Harness) chưa được cấu hình.", { status: 503 });
+  }
   const projectId = new URL(req.url).searchParams.get("projectId") || undefined;
   const site = await getSite(projectId, user.id);
-  const html = generateLandingPageHtml(site?.blockDoc ?? site?.config ?? INDUSTRY_PRESETS.spa);
+  const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? INDUSTRY_PRESETS.spa, site?.industry ?? "spa");
+  const html = await renderHtmlViaHarness(user.id, doc, { disablePixels: true });
   return new Response(html, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });

@@ -1,23 +1,21 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { INDUSTRY_PRESETS, extractV1FromV2, isBlockDocumentV2, normalizeBlockDocument } from "@/lib/blocks/template-engine";
+import { verifyInboundHarnessRequest } from "@/lib/harness-client";
 import { getProjectById, savePublished, setSite } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-function isAuthorizedInternal(req: NextRequest): boolean {
-  const expected = process.env.HARNESS_HMAC_SECRET?.trim();
-  if (!expected) return process.env.NODE_ENV !== "production";
-  const got = req.headers.get("x-p2s-internal-key") || "";
-  if (got.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
-}
-
 export async function POST(req: NextRequest) {
-  if (!isAuthorizedInternal(req)) {
+  const rawBody = await req.text();
+  if (!verifyInboundHarnessRequest(req.headers, req.method, req.nextUrl.pathname, rawBody)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await req.json().catch(() => ({}));
+  let body: Record<string, any> = {};
+  try {
+    body = JSON.parse(rawBody || "{}");
+  } catch {
+    body = {};
+  }
   const userId = String(body.userId || "").trim();
   const projectId = String(body.projectId || "").trim();
   if (!userId || !projectId) {
