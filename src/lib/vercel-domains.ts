@@ -123,11 +123,20 @@ export async function addDomainToVercel(domain: string): Promise<VercelDomainRes
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // Nếu domain đã nằm sẵn trong chính Vercel Project này thì lấy trạng thái hiện tại thay vì báo lỗi
+      if (res.status === 400 || res.status === 409) {
+        const existing = await getVercelDomainStatus(domain);
+        if (existing.ok) return existing;
+      }
+      const rawMsg = String(data?.error?.message || "");
+      const friendlyMsg = rawMsg.includes("already in use by one of your projects")
+        ? `Tên miền ${domain} đang được gắn ở một Project khác trên tài khoản Vercel của bạn. Hãy vào Vercel → Project đó → Settings → Domains để Remove trước rồi bấm Lưu lại.`
+        : rawMsg || `Vercel API trả về lỗi ${res.status}`;
       return {
         ok: false,
         verified: false,
         status: res.status,
-        error: data?.error?.message || `Vercel API trả về lỗi ${res.status}`,
+        error: friendlyMsg,
       };
     }
     return {
