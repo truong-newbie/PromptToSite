@@ -194,7 +194,7 @@ export async function verifyVercelDomain(domain: string): Promise<VercelDomainRe
   const { token, projectId, teamQs } = getVercelContext();
   const clean = encodeURIComponent(domain.trim().toLowerCase());
   try {
-    const [res, cfgRes] = await Promise.all([
+    let [res, cfgRes] = await Promise.all([
       fetch(
         `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${clean}/verify${teamQs}`,
         {
@@ -208,6 +208,25 @@ export async function verifyVercelDomain(domain: string): Promise<VercelDomainRe
         signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
       }).catch(() => null),
     ]);
+    // Nếu domain chưa tồn tại trên Vercel Project (404), tự động đăng ký lại rồi kiểm tra config
+    if (res.status === 404) {
+      const added = await addDomainToVercel(domain);
+      if (!added.ok) return added;
+      [res, cfgRes] = await Promise.all([
+        fetch(
+          `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${clean}/verify${teamQs}`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
+          }
+        ),
+        fetch(`https://api.vercel.com/v6/domains/${clean}/config${teamQs}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
+        }).catch(() => null),
+      ]);
+    }
     const data = await res.json().catch(() => ({}));
     const cfgData = cfgRes ? await cfgRes.json().catch(() => ({})) : {};
     if (!res.ok) {

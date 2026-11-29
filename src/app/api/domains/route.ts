@@ -28,10 +28,17 @@ export async function GET(req: Request) {
   const customDomain = site.customDomain || "";
   const cnameTarget = process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.vercel-dns.com";
   const dnsRecord = customDomain ? analyzeDomainDnsInstruction(customDomain, cnameTarget) : null;
+  let effectiveStatus = site.domainStatus || "pending";
   let verification = undefined;
-  if (customDomain && isVercelDomainsConfigured() && site.domainStatus !== "active") {
+  if (customDomain && site.projectId && isVercelDomainsConfigured()) {
     const st = await getVercelDomainStatus(customDomain);
-    if (st.ok && st.verification?.length) verification = st.verification;
+    if (st.status === 404 && effectiveStatus !== "pending") {
+      // Tên miền không còn trên Vercel Project -> đồng bộ về pending để user bấm Kiểm tra & Kích hoạt gắn lại
+      await updateProjectCustomDomain(site.projectId, customDomain, "pending", user.id);
+      effectiveStatus = "pending";
+    } else if (st.ok && effectiveStatus !== "active" && st.verification?.length) {
+      verification = st.verification;
+    }
   }
 
   return NextResponse.json({
@@ -39,7 +46,7 @@ export async function GET(req: Request) {
     projectId: site.projectId,
     customDomain,
     domainVerifyCode: site.domainVerifyCode || "",
-    domainStatus: site.domainStatus || "pending",
+    domainStatus: effectiveStatus,
     cnameTarget,
     dnsRecord,
     verification,

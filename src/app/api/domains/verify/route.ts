@@ -74,6 +74,18 @@ export async function POST(req: Request) {
     }
 
     // 2. Fallback kiểm tra DNS trực tiếp ở môi trường local (chưa có VERCEL_API_TOKEN)
+    if (process.env.VERCEL === "1") {
+      return NextResponse.json(
+        {
+          success: false,
+          dnsRecord,
+          error:
+            "Hệ thống Production trên Vercel đang thiếu VERCEL_API_TOKEN hoặc VERCEL_PROJECT_ID (hoặc chưa Redeploy), nên không thể đăng ký tên miền lên Vercel.",
+        },
+        { status: 500 }
+      );
+    }
+
     let dnsOk = false;
     if (dnsRecord.isApex) {
       try {
