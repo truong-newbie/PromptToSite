@@ -76,24 +76,45 @@ export async function POST(req: Request) {
     }
     const existingOwner = await findCustomDomainOwner(rawDomain, proj.projectId);
     if (existingOwner) {
-      const isSameUser = existingOwner.userId === user.id;
-      const isDemoProject = existingOwner.userId === "usr_demo" || existingOwner.ownerEmail === "demo@prompttosite.vn";
-      const canReclaim = isSameUser || isDemoProject || isAdminUser(user);
-      if (canReclaim && body.forceTransfer === true) {
-        await updateProjectCustomDomain(existingOwner.projectId, "", "pending");
-      } else if (canReclaim) {
-        return NextResponse.json(
-          {
-            error: isSameUser
-              ? `Tên miền này đang được gắn ở dự án "${existingOwner.name}" của bạn (trong database vẫn còn lưu từ trước).`
-              : `Tên miền này đang gắn ở dự án "${existingOwner.name}" (${existingOwner.ownerEmail || "dùng thử"}).`,
-            canTransfer: true,
-            conflictProjectName: existingOwner.name,
-          },
-          { status: 409 }
-        );
-      } else {
-        return NextResponse.json({ error: "Tên miền này đã được tài khoản khác sử dụng trên hệ thống." }, { status: 409 });
+      let reclaimedStale = false;
+      if (isVercelDomainsConfigured()) {
+        const vercelSt = await getVercelDomainStatus(rawDomain);
+        if (vercelSt.status === 404) {
+          // Tên miền đã bị xóa khỏi Vercel -> dọn bản ghi treo cũ trong DB để gắn lại bình thường
+          await updateProjectCustomDomain(existingOwner.projectId, "", "pending");
+          reclaimedStale = true;
+        }
+      }
+
+      if (!reclaimedStale) {
+        const isSameUser = existingOwner.userId === user.id;
+        const isDemoProject =
+          !existingOwner.userId ||
+          existingOwner.userId === "usr_demo" ||
+          existingOwner.ownerEmail === "demo@prompttosite.vn";
+        const canReclaim = isSameUser || isDemoProject || isAdminUser(user);
+        if (canReclaim && body.forceTransfer === true) {
+          await updateProjectCustomDomain(existingOwner.projectId, "", "pending");
+        } else if (canReclaim) {
+          return NextResponse.json(
+            {
+              error: isSameUser
+                ? `Tên miền này đang được gắn ở dự án "${existingOwner.name}" của bạn (trong database vẫn còn lưu từ trước).`
+                : `Tên miền này đang gắn ở dự án "${existingOwner.name}" (${existingOwner.ownerEmail || "dùng thử"}).`,
+              canTransfer: true,
+              conflictProjectName: existingOwner.name,
+            },
+            { status: 409 }
+          );
+        } else {
+          return NextResponse.json(
+            {
+              error:
+                "Tên miền này đang hoạt động ở một tài khoản khác trên hệ thống. Hãy gỡ tên miền ở tài khoản cũ (hoặc dùng tài khoản Admin trong ADMIN_EMAILS).",
+            },
+            { status: 409 }
+          );
+        }
       }
     }
 
