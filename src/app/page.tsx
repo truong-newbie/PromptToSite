@@ -605,12 +605,12 @@ export default function StudioPage() {
     return `Chưa xuất bản · ${brandSlug}`;
   }, [siteMeta, brandSlug]);
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: "chat", label: "Trợ lý AI", icon: <MessageSquare className="w-4 h-4" /> },
-    { id: "blocks", label: "Bố cục", icon: <Layers className="w-4 h-4" /> },
-    { id: "crm", label: "Khách hàng", icon: <Users className="w-4 h-4" />, badge: leads.length },
-    { id: "analytics", label: "Thống kê", icon: <BarChart3 className="w-4 h-4" /> },
-    { id: "settings", label: "Cài đặt", icon: <Settings className="w-4 h-4" /> },
+  const tabs: { id: Tab; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: "chat", label: "Trợ lý AI", shortLabel: "Trợ lý", icon: <MessageSquare className="w-4 h-4" /> },
+    { id: "blocks", label: "Bố cục", shortLabel: "Bố cục", icon: <Layers className="w-4 h-4" /> },
+    { id: "crm", label: "Khách hàng", shortLabel: "Khách", icon: <Users className="w-4 h-4" />, badge: leads.length },
+    { id: "analytics", label: "Thống kê", shortLabel: "Thống kê", icon: <BarChart3 className="w-4 h-4" /> },
+    { id: "settings", label: "Cài đặt", shortLabel: "Cài đặt", icon: <Settings className="w-4 h-4" /> },
   ];
 
   const devices: { id: Device; label: string; icon: React.ReactNode }[] = [
@@ -787,21 +787,37 @@ export default function StudioPage() {
               : `${mobileView === "panel" ? "flex" : "hidden"} lg:flex w-full lg:w-[400px] xl:w-[430px] border-r border-slate-200/80`
           } flex-shrink-0 flex-col bg-white min-h-0`}
         >
-          <nav className="flex gap-1 p-2 border-b border-slate-100 overflow-x-auto" role="tablist" aria-label="Bảng điều khiển Studio">
+          <nav
+            className={
+              tab === "settings"
+                ? "flex items-center gap-1.5 px-4 py-2 border-b border-slate-100 bg-white overflow-x-auto"
+                : "grid grid-cols-5 gap-1 p-1.5 border-b border-slate-100"
+            }
+            role="tablist"
+            aria-label="Bảng điều khiển Studio"
+          >
             {tabs.map((t) => (
               <button
                 key={t.id}
                 role="tab"
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex-shrink-0 lg:flex-1 px-2.5 lg:px-1.5 min-h-[38px] py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`relative rounded-xl font-bold flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  tab === "settings"
+                    ? "px-3 py-2 text-xs gap-1.5 whitespace-nowrap"
+                    : "flex-col gap-1 py-2 px-1 text-[11px] leading-tight"
+                } ${
                   tab === t.id ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
                 {t.icon}
-                {t.label}
+                <span className="truncate max-w-full">{tab === "settings" ? t.label : t.shortLabel}</span>
                 {t.badge ? (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  <span
+                    className={`min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-500 text-white text-[9px] font-bold flex items-center justify-center ${
+                      tab === "settings" ? "" : "absolute top-1 right-1"
+                    }`}
+                  >
                     {t.badge}
                   </span>
                 ) : null}
