@@ -49,6 +49,7 @@ export {
   restoreProjectVersion,
   getSite,
   setSite,
+  isCustomDomainTaken,
   updateProjectCustomDomain,
 } from "./store/projects";
 

@@ -2,6 +2,12 @@ import dns from "node:dns/promises";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getProjectById, updateProjectCustomDomain } from "@/lib/store";
+import {
+  analyzeDomainDnsInstruction,
+  getVercelDomainStatus,
+  isVercelDomainsConfigured,
+  verifyVercelDomain,
+} from "@/lib/vercel-domains";
 
 export const dynamic = "force-dynamic";
 
@@ -22,58 +28,90 @@ export async function POST(req: Request) {
     }
 
     const domain = proj.customDomain.toLowerCase();
-    const expectedTxt = proj.domainVerifyCode || "";
-    const expectedCname = (process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.prompttosite.vn").toLowerCase();
+    const cnameTarget = process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.vercel-dns.com";
+    const dnsRecord = analyzeDomainDnsInstruction(domain, cnameTarget);
 
-    let txtOk = false;
-    let cnameOk = false;
-
-    try {
-      const txtRecords = await dns.resolveTxt(`_p2s-verify.${domain}`);
-      const flat = txtRecords.flat().map((s) => s.trim());
-      txtOk = Boolean(expectedTxt && flat.includes(expectedTxt));
-    } catch {
-      // Thử đọc TXT trực tiếp ở root domain
-      try {
-        const rootTxt = await dns.resolveTxt(domain);
-        const flat = rootTxt.flat().map((s) => s.trim());
-        txtOk = Boolean(expectedTxt && flat.includes(expectedTxt));
-      } catch {
-        txtOk = false;
+    // 1. Chế độ Vercel Domains API (production / khi đã cấu hình VERCEL_API_TOKEN)
+    if (isVercelDomainsConfigured()) {
+      await verifyVercelDomain(domain);
+      const status = await getVercelDomainStatus(domain);
+      if (!status.ok) {
+        return NextResponse.json(
+          { success: false, error: status.error || "Không kiểm tra được tên miền trên Vercel." },
+          { status: 502 }
+        );
       }
-    }
 
-    try {
-      const cnames = await dns.resolveCname(domain);
-      cnameOk = cnames.some((c) => c.toLowerCase().replace(/\.$/, "") === expectedCname);
-    } catch {
-      cnameOk = false;
-    }
+      if (status.verified && !status.misconfigured) {
+        await updateProjectCustomDomain(proj.id, domain, "active", user.id);
+        return NextResponse.json({
+          success: true,
+          domainStatus: "active",
+          dnsRecord,
+          message: `Đã kích hoạt tên miền ${domain} với HTTPS tự động trên Vercel!`,
+        });
+      }
 
-    // Cho phép mô phỏng xác minh ở môi trường dev cục bộ khi bật ALLOW_LOCAL_DNS_BYPASS=true
-    const devBypass = process.env.NODE_ENV !== "production" && process.env.ALLOW_LOCAL_DNS_BYPASS === "true";
+      if (status.verified && status.misconfigured) {
+        await updateProjectCustomDomain(proj.id, domain, "verified", user.id);
+      }
 
-    if (!txtOk && !devBypass) {
+      const missingMsg = !status.verified && status.verification?.length
+        ? `Vercel yêu cầu thêm bản ghi ${status.verification[0].type} tại ${status.verification[0].domain} với giá trị ${status.verification[0].value}.`
+        : `DNS chưa trỏ đúng bản ghi ${dnsRecord.recordType} (${dnsRecord.hostLabel} → ${dnsRecord.targetValue}). Nếu vừa cập nhật DNS, hãy đợi 1–5 phút rồi bấm kiểm tra lại.`;
+
       return NextResponse.json(
         {
           success: false,
-          txtVerified: false,
-          cnameVerified: cnameOk,
-          error: `Chưa tìm thấy bản ghi TXT "${expectedTxt}" tại _p2s-verify.${domain} (hoặc ${domain}). DNS có thể mất 1–5 phút để cập nhật.`,
+          verified: status.verified,
+          misconfigured: status.misconfigured,
+          verification: status.verification,
+          dnsRecord,
+          domainStatus: status.verified ? "verified" : "pending",
+          error: missingMsg,
         },
         { status: 422 }
       );
     }
 
-    await updateProjectCustomDomain(proj.id, domain, "verified", user.id);
+    // 2. Fallback kiểm tra DNS trực tiếp ở môi trường local (chưa có VERCEL_API_TOKEN)
+    let dnsOk = false;
+    if (dnsRecord.isApex) {
+      try {
+        const ips = await dns.resolve4(domain);
+        dnsOk = ips.includes("76.76.21.21");
+      } catch {
+        dnsOk = false;
+      }
+    } else {
+      try {
+        const cnames = await dns.resolveCname(domain);
+        const expected = dnsRecord.targetValue.toLowerCase();
+        dnsOk = cnames.some((c) => c.toLowerCase().replace(/\.$/, "") === expected);
+      } catch {
+        dnsOk = false;
+      }
+    }
+
+    const devBypass = process.env.NODE_ENV !== "production" && process.env.ALLOW_LOCAL_DNS_BYPASS === "true";
+
+    if (!dnsOk && !devBypass) {
+      return NextResponse.json(
+        {
+          success: false,
+          dnsRecord,
+          error: `Chưa tìm thấy bản ghi ${dnsRecord.recordType} (${dnsRecord.hostLabel} → ${dnsRecord.targetValue}). DNS có thể mất 1–5 phút để cập nhật.`,
+        },
+        { status: 422 }
+      );
+    }
+
+    await updateProjectCustomDomain(proj.id, domain, "active", user.id);
     return NextResponse.json({
       success: true,
-      txtVerified: true,
-      cnameVerified: cnameOk,
-      domainStatus: "verified",
-      message: cnameOk
-        ? "Đã xác minh DNS TXT & CNAME thành công! Caddy sẽ tự cấp SSL khi truy cập."
-        : "Đã xác minh bản ghi TXT thành công! Hãy đảm bảo CNAME trỏ về máy chủ để nhận HTTPS.",
+      domainStatus: "active",
+      dnsRecord,
+      message: "Đã xác minh DNS thành công! Tên miền đã sẵn sàng phục vụ.",
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Lỗi kiểm tra DNS" }, { status: 500 });

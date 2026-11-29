@@ -531,6 +531,24 @@ export async function setSite(
   return savedProj;
 }
 
+export async function isCustomDomainTaken(domain: string, excludeProjectId?: string): Promise<boolean> {
+  const clean = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!clean) return false;
+  const prisma = getPrisma();
+  if (prisma) {
+    const existing = await prisma.project.findFirst({
+      where: {
+        customDomain: clean,
+        ...(excludeProjectId ? { id: { not: excludeProjectId } } : {}),
+      },
+      select: { id: true },
+    });
+    return Boolean(existing);
+  }
+  const projects = await loadList<StoredProject>("projects", PROJECTS_FILE);
+  return projects.some((p) => p.customDomain?.toLowerCase() === clean && p.id !== excludeProjectId);
+}
+
 export async function updateProjectCustomDomain(
   projectId: string,
   customDomain: string,

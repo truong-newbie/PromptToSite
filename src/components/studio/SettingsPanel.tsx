@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, CreditCard, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { Bell, Check, Copy, CreditCard, ExternalLink, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 import type { MarketingConfig } from "@/lib/marketing";
 import { VIETQR_BANKS } from "@/lib/vietqr";
@@ -97,14 +97,20 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
     { at: string; channel: string; ok: boolean; status?: number; error?: string }[]
   >([]);
 
-  // Tên miền riêng & Caddy On-Demand TLS (Phase 3)
+  // Tên miền riêng & SSL tự động (Vercel Domains API / Caddy fallback)
   const [customDomain, setCustomDomain] = useState("");
-  const [domainVerifyCode, setDomainVerifyCode] = useState("");
   const [domainStatus, setDomainStatus] = useState<"pending" | "verified" | "active">("pending");
-  const [cnameTarget, setCnameTarget] = useState("cname.prompttosite.vn");
+  const [dnsRecord, setDnsRecord] = useState<{
+    isApex: boolean;
+    recordType: "A" | "CNAME";
+    hostLabel: string;
+    targetValue: string;
+  } | null>(null);
+  const [domainVerification, setDomainVerification] = useState<{ type: string; domain: string; value: string }[]>([]);
   const [domainMsg, setDomainMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [savingDomain, setSavingDomain] = useState(false);
   const [verifyingDomain, setVerifyingDomain] = useState(false);
+  const [removingDomain, setRemovingDomain] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -159,9 +165,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
       .then((d) => {
         if (d.success) {
           setCustomDomain(d.customDomain || "");
-          setDomainVerifyCode(d.domainVerifyCode || "");
           setDomainStatus(d.domainStatus || "pending");
-          if (d.cnameTarget) setCnameTarget(d.cnameTarget);
+          setDnsRecord(d.dnsRecord || null);
+          setDomainVerification(Array.isArray(d.verification) ? d.verification : []);
         }
       })
       .catch(() => {});
@@ -943,8 +949,8 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
 
       <Section
         icon={<Globe className="w-4 h-4 text-cyan-600" />}
-        title="Tên miền riêng & SSL tự động (Caddy)"
-        desc="Trỏ CNAME + TXT để gắn tên miền của riêng bạn và tự động cấp chứng chỉ HTTPS."
+        title="Tên miền riêng & SSL tự động"
+        desc="Chỉ cần trỏ 1 bản ghi DNS (CNAME hoặc A), hệ thống tự động cấp chứng chỉ HTTPS miễn phí."
       >
         <div className="flex gap-2">
           <input
@@ -971,9 +977,13 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
                 return;
               }
               setCustomDomain(d.customDomain || "");
-              setDomainVerifyCode(d.domainVerifyCode || "");
               setDomainStatus(d.domainStatus || "pending");
-              setDomainMsg({ ok: true, text: "Đã lưu tên miền. Hãy tạo 2 bản ghi DNS bên dưới rồi bấm Kiểm tra DNS." });
+              setDnsRecord(d.dnsRecord || null);
+              setDomainVerification(Array.isArray(d.verification) ? d.verification : []);
+              setDomainMsg({
+                ok: true,
+                text: "Đã đăng ký tên miền. Hãy thêm đúng 1 bản ghi DNS bên dưới rồi bấm Kiểm tra & Kích hoạt.",
+              });
             }}
             className="btn-primary px-3 py-2 text-xs flex-shrink-0"
           >
@@ -981,52 +991,137 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </button>
         </div>
 
-        {customDomain && domainVerifyCode && (
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-700">Trạng thái SSL:</span>
+        {customDomain && dnsRecord && (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-700">Trạng thái HTTPS:</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                  domainStatus === "verified" || domainStatus === "active"
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  domainStatus === "active"
                     ? "bg-emerald-100 text-emerald-700"
-                    : "bg-amber-100 text-amber-700"
+                    : domainStatus === "verified"
+                      ? "bg-blue-100 text-blue-700"
+                      : "bg-amber-100 text-amber-700"
                 }`}
               >
-                {domainStatus === "verified" || domainStatus === "active" ? "Đã xác minh DNS" : "Chờ xác minh TXT"}
+                {domainStatus === "active"
+                  ? "Đang hoạt động HTTPS ✓"
+                  : domainStatus === "verified"
+                    ? "Đã xác minh DNS"
+                    : "Chờ trỏ DNS"}
               </span>
             </div>
-            <div className="space-y-1 font-mono text-[10px] text-slate-600">
-              <p>
-                <strong>CNAME:</strong> {customDomain} → <span className="text-blue-700">{cnameTarget}</span>
-              </p>
-              <p className="break-all">
-                <strong>TXT:</strong> _p2s-verify.{customDomain} → <span className="text-blue-700">{domainVerifyCode}</span>
-              </p>
+
+            <div className="rounded-lg bg-white border border-slate-200/80 p-2.5 space-y-1.5 font-mono text-[10px] text-slate-700">
+              <div className="flex items-center justify-between gap-2">
+                <span>
+                  Loại: <strong className="text-slate-900">{dnsRecord.recordType}</strong>
+                </span>
+                <span className="text-slate-400">{dnsRecord.isApex ? "Tên miền gốc" : "Tên miền phụ"}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate">
+                  Tên (Host): <strong className="text-slate-900">{dnsRecord.hostLabel}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copy("dns_host", dnsRecord.hostLabel)}
+                  className="text-blue-600 font-sans font-bold hover:underline flex-shrink-0"
+                >
+                  {copied === "dns_host" ? "Đã chép" : "Copy"}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate">
+                  Giá trị: <strong className="text-blue-700">{dnsRecord.targetValue}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copy("dns_val", dnsRecord.targetValue)}
+                  className="text-blue-600 font-sans font-bold hover:underline flex-shrink-0"
+                >
+                  {copied === "dns_val" ? "Đã chép" : "Copy"}
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              disabled={verifyingDomain}
-              onClick={async () => {
-                setVerifyingDomain(true);
-                setDomainMsg(null);
-                const res = await fetch("/api/domains/verify", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ projectId }),
-                });
-                const d = await res.json();
-                setVerifyingDomain(false);
-                if (!res.ok || !d.success) {
-                  setDomainMsg({ ok: false, text: d.error || "Chưa xác minh được DNS." });
-                  return;
-                }
-                setDomainStatus("verified");
-                setDomainMsg({ ok: true, text: d.message || "Đã xác minh DNS thành công!" });
-              }}
-              className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
-            >
-              {verifyingDomain ? "Đang kiểm tra DNS..." : "Kiểm tra DNS & Kích hoạt SSL"}
-            </button>
+
+            {domainVerification.length > 0 && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 space-y-1 font-mono text-[10px] text-amber-900">
+                <p className="font-sans font-bold text-[10px]">Xác minh chủ sở hữu bổ sung (TXT):</p>
+                {domainVerification.map((v, i) => (
+                  <div key={i} className="space-y-0.5 break-all">
+                    <p>Host: <strong>{v.domain}</strong></p>
+                    <p>Giá trị: <strong>{v.value}</strong></p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={verifyingDomain}
+                onClick={async () => {
+                  setVerifyingDomain(true);
+                  setDomainMsg(null);
+                  const res = await fetch("/api/domains/verify", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ projectId }),
+                  });
+                  const d = await res.json();
+                  setVerifyingDomain(false);
+                  if (Array.isArray(d.verification)) setDomainVerification(d.verification);
+                  if (d.dnsRecord) setDnsRecord(d.dnsRecord);
+                  if (!res.ok || !d.success) {
+                    if (d.domainStatus) setDomainStatus(d.domainStatus);
+                    setDomainMsg({ ok: false, text: d.error || "Chưa xác minh được DNS." });
+                    return;
+                  }
+                  setDomainStatus(d.domainStatus || "active");
+                  setDomainVerification([]);
+                  setDomainMsg({ ok: true, text: d.message || "Đã kích hoạt HTTPS thành công!" });
+                }}
+                className="flex-1 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+              >
+                {verifyingDomain ? "Đang kiểm tra DNS..." : "Kiểm tra & Kích hoạt"}
+              </button>
+              {domainStatus === "active" && (
+                <a
+                  href={`https://${customDomain}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Mở
+                </a>
+              )}
+              <button
+                type="button"
+                disabled={removingDomain}
+                onClick={async () => {
+                  setRemovingDomain(true);
+                  setDomainMsg(null);
+                  const res = await fetch(`/api/domains?projectId=${encodeURIComponent(projectId || "")}`, {
+                    method: "DELETE",
+                  });
+                  setRemovingDomain(false);
+                  if (res.ok) {
+                    setCustomDomain("");
+                    setDnsRecord(null);
+                    setDomainVerification([]);
+                    setDomainStatus("pending");
+                    setDomainMsg({ ok: true, text: "Đã gỡ tên miền khỏi dự án." });
+                  }
+                }}
+                title="Gỡ tên miền"
+                aria-label="Gỡ tên miền"
+                className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-rose-600 hover:border-rose-200 transition disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
         {domainMsg && (

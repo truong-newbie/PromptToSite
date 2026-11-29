@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { assertCanAttachDomain } from "@/lib/quota";
-import { getProjectById, getSite, updateProjectCustomDomain } from "@/lib/store";
+import { getProjectById, getSite, isCustomDomainTaken, updateProjectCustomDomain } from "@/lib/store";
+import {
+  addDomainToVercel,
+  analyzeDomainDnsInstruction,
+  getVercelDomainStatus,
+  isReservedPlatformDomain,
+  isVercelDomainsConfigured,
+  removeDomainFromVercel,
+} from "@/lib/vercel-domains";
 
 export const dynamic = "force-dynamic";
 
@@ -16,13 +24,25 @@ export async function GET(req: Request) {
   const site = await getSite(projectId, user.id);
   if (!site) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
 
+  const customDomain = site.customDomain || "";
+  const cnameTarget = process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.vercel-dns.com";
+  const dnsRecord = customDomain ? analyzeDomainDnsInstruction(customDomain, cnameTarget) : null;
+  let verification = undefined;
+  if (customDomain && isVercelDomainsConfigured() && site.domainStatus !== "active") {
+    const st = await getVercelDomainStatus(customDomain);
+    if (st.ok && st.verification?.length) verification = st.verification;
+  }
+
   return NextResponse.json({
     success: true,
     projectId: site.projectId,
-    customDomain: site.customDomain || "",
+    customDomain,
     domainVerifyCode: site.domainVerifyCode || "",
     domainStatus: site.domainStatus || "pending",
-    cnameTarget: process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.prompttosite.vn",
+    cnameTarget,
+    dnsRecord,
+    verification,
+    vercelManaged: isVercelDomainsConfigured(),
   });
 }
 
@@ -50,8 +70,24 @@ export async function POST(req: Request) {
         { status: check.status }
       );
     }
-    if (!rawDomain || !DOMAIN_RE.test(rawDomain)) {
-      return NextResponse.json({ error: "Tên miền không hợp lệ (ví dụ: khuyenmai.cuahang.vn)." }, { status: 400 });
+    if (!rawDomain || !DOMAIN_RE.test(rawDomain) || isReservedPlatformDomain(rawDomain)) {
+      return NextResponse.json({ error: "Tên miền không hợp lệ hoặc thuộc tên miền hệ thống (ví dụ: khuyenmai.cuahang.vn)." }, { status: 400 });
+    }
+    if (await isCustomDomainTaken(rawDomain, proj.projectId)) {
+      return NextResponse.json({ error: "Tên miền này đã được gắn cho một dự án khác." }, { status: 409 });
+    }
+
+    const prevDomain = proj.customDomain?.trim().toLowerCase();
+    if (prevDomain && prevDomain !== rawDomain) {
+      await removeDomainFromVercel(prevDomain);
+    }
+
+    const vercelRes = await addDomainToVercel(rawDomain);
+    if (!vercelRes.ok) {
+      return NextResponse.json(
+        { error: vercelRes.error || "Không thể đăng ký tên miền lên Vercel." },
+        { status: vercelRes.status && vercelRes.status >= 400 ? vercelRes.status : 502 }
+      );
     }
 
     const updated = await updateProjectCustomDomain(proj.projectId, rawDomain, "pending", user.id);
@@ -59,13 +95,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Không lưu được tên miền." }, { status: 500 });
     }
 
+    const cnameTarget = process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.vercel-dns.com";
+    const dnsRecord = analyzeDomainDnsInstruction(rawDomain, cnameTarget);
+
     return NextResponse.json({
       success: true,
       projectId: updated.id,
       customDomain: updated.customDomain,
       domainVerifyCode: updated.domainVerifyCode,
       domainStatus: updated.domainStatus,
-      cnameTarget: process.env.CUSTOM_DOMAIN_CNAME_TARGET?.trim() || "cname.prompttosite.vn",
+      cnameTarget,
+      dnsRecord,
+      verification: vercelRes.verification,
+      vercelManaged: isVercelDomainsConfigured(),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Lỗi đăng ký tên miền" }, { status: 500 });
@@ -79,6 +121,11 @@ export async function DELETE(req: Request) {
   const { searchParams } = new URL(req.url);
   const projectId = searchParams.get("projectId") || "";
   if (!projectId) return NextResponse.json({ error: "Thiếu projectId" }, { status: 400 });
+
+  const existing = await getProjectById(projectId, user.id);
+  if (existing?.customDomain) {
+    await removeDomainFromVercel(existing.customDomain);
+  }
 
   const updated = await updateProjectCustomDomain(projectId, "", "pending", user.id);
   if (!updated) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
