@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdminUser } from "@/lib/admin-auth";
+import { resolveIsAdminUser } from "@/lib/admin-auth";
 import { getAdminOverview } from "@/lib/store";
 import { AdminClient } from "@/components/admin/AdminClient";
 
@@ -13,7 +13,7 @@ export default async function AdminPage() {
   if (!user) {
     redirect("/login");
   }
-  if (!isAdminUser(user)) {
+  if (!(await resolveIsAdminUser(user))) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-7 text-center space-y-3 shadow-soft">

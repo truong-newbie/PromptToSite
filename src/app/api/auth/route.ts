@@ -9,7 +9,7 @@ import {
   setSessionCookie,
 } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { isAdminUser } from "@/lib/admin-auth";
+import { resolveIsAdminUser } from "@/lib/admin-auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import {
   PLAN_LIMITS,
@@ -32,12 +32,15 @@ export async function GET() {
       { status: 401 }
     );
   }
-  const subscription = await getUserSubscription(user.id);
+  const [subscription, isAdmin] = await Promise.all([
+    getUserSubscription(user.id),
+    resolveIsAdminUser(user),
+  ]);
   const planInfo = PLAN_LIMITS[subscription.planTier] || PLAN_LIMITS.free;
   return NextResponse.json({
     authenticated: true,
     user,
-    isAdmin: isAdminUser(user),
+    isAdmin,
     subscription,
     planInfo,
     systemAiEnabled: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),

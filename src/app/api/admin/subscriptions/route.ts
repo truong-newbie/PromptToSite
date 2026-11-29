@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdminUser } from "@/lib/admin-auth";
+import { resolveIsAdminUser } from "@/lib/admin-auth";
 import { updateUserPlan } from "@/lib/store";
 import { PlanTier } from "@/lib/types";
 
@@ -11,7 +11,7 @@ const ALLOWED_TIERS: PlanTier[] = ["free", "starter", "pro", "agency"];
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
-  if (!isAdminUser(user)) {
+  if (!(await resolveIsAdminUser(user))) {
     return NextResponse.json({ error: "Bạn không có quyền thực hiện thao tác này." }, { status: 403 });
   }
 
