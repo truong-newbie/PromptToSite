@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, Check, Copy, CreditCard, ExternalLink, Globe, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { ArrowLeft, BarChart3, Bell, Check, ChevronRight, Copy, CreditCard, ExternalLink, Globe, Info, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Sparkles, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 import type { MarketingConfig } from "@/lib/marketing";
 import { VIETQR_BANKS } from "@/lib/vietqr";
@@ -14,6 +14,8 @@ export interface StudioSettings {
   telegramChatId: string;
 }
 
+type SettingsCategory = "domain" | "vietqr" | "notifications" | "ads" | "conversion" | "ai_dev";
+
 interface Props {
   settings: StudioSettings;
   onChange: (next: StudioSettings) => void;
@@ -21,12 +23,13 @@ interface Props {
   marketing?: MarketingConfig;
   brandName?: string;
   publishedSlug?: string;
+  onBackToEditor?: () => void;
   onSaveMarketing?: (next: MarketingConfig | undefined) => void;
 }
 
 function Section({ icon, title, desc, children }: { icon: React.ReactNode; title: string; desc?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-4 space-y-3">
+    <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-5 space-y-3.5">
       <div className="flex items-start gap-3">
         <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center flex-shrink-0">{icon}</span>
         <div>
@@ -43,7 +46,8 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">{children}</label>
 );
 
-export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onSaveMarketing }: Props) {
+export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onBackToEditor, onSaveMarketing }: Props) {
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("domain");
   const [origin, setOrigin] = useState("http://localhost:3000");
   const [copied, setCopied] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -275,8 +279,164 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
     2
   );
 
+  const categories: {
+    id: SettingsCategory;
+    label: string;
+    shortDesc: string;
+    guideTitle: string;
+    guideDesc: string;
+    guideTip: string;
+    icon: React.ReactNode;
+    activeBadge?: string;
+  }[] = [
+    {
+      id: "domain",
+      label: "Tên miền riêng & HTTPS",
+      shortDesc: "Gắn tên miền .vn/.com của riêng bạn",
+      guideTitle: "Dùng tên miền thương hiệu của riêng bạn",
+      guideDesc: "Thay vì gửi link dài mặc định, bạn có thể gắn tên miền riêng (như khuyenmai.shop.vn) để tăng độ tin cậy khi chạy quảng cáo. Hệ thống tự cấp chứng chỉ bảo mật HTTPS miễn phí.",
+      guideTip: "Chỉ cần tạo 1 bản ghi DNS (CNAME hoặc A) tại nơi mua tên miền (Cloudflare, Tenten, Mắt Bão...).",
+      icon: <Globe className="w-4 h-4 text-cyan-600" />,
+      activeBadge: domainStatus === "active" ? "HTTPS Bật" : customDomain ? "Chờ DNS" : undefined,
+    },
+    {
+      id: "vietqr",
+      label: "Đặt cọc VietQR (CRM)",
+      shortDesc: "Tạo link QR thu cọc theo từng khách",
+      guideTitle: "Nhận tiền đặt cọc nhanh bằng mã VietQR",
+      guideDesc: "Nhập Số tài khoản ngân hàng 1 lần duy nhất. Khi tư vấn khách trong tab Khách hàng, bạn bấm tạo link thanh toán QR riêng — khách mở link quét bằng app ngân hàng là tự điền sẵn số tiền và nội dung.",
+      guideTip: "Không cần đăng ký cổng thanh toán phức tạp hay thẻ tín dụng, tiền về thẳng tài khoản của bạn.",
+      icon: <CreditCard className="w-4 h-4 text-emerald-600" />,
+      activeBadge: vqActive ? "Đã bật" : undefined,
+    },
+    {
+      id: "notifications",
+      label: "Thông báo & Chăm sóc",
+      shortDesc: "Báo Telegram, Email & trả lời tự động",
+      guideTitle: "Nhận tin báo đơn tức thì & chăm sóc tự động",
+      guideDesc: "Mỗi khi có khách điền form trên Landing Page, hệ thống báo ngay về Telegram hoặc Email của bạn để gọi chốt nhanh, đồng thời có thể gửi email cảm ơn kèm link quà tặng cho khách.",
+      guideTip: "Nên bật Telegram để nhận tin trong 1–2 giây ngay trên điện thoại.",
+      icon: <Bell className="w-4 h-4 text-blue-600" />,
+      activeBadge: maskedToken || emailActive || autoReplyActive ? "Đang bật" : undefined,
+    },
+    {
+      id: "ads",
+      label: "Quảng cáo & A/B Test",
+      shortDesc: "Meta Pixel, TikTok, GA4, CAPI & Bản B",
+      guideTitle: "Đo lường chuyển đổi chuẩn & tối ưu tỷ lệ chốt",
+      guideDesc: "Gắn mã theo dõi Facebook, TikTok, Google Analytics để tối ưu máy học quảng cáo, bật Meta CAPI gửi sự kiện từ máy chủ chống sót đơn, và thử nghiệm 2 tiêu đề Hero (A/B) xem bản nào chốt tốt hơn.",
+      guideTip: "Nếu bạn chạy Facebook Ads, hãy bật thêm Meta CAPI để không bị mất dữ liệu khi khách chặn cookie.",
+      icon: <BarChart3 className="w-4 h-4 text-indigo-600" />,
+      activeBadge: marketing?.metaPixelId || marketing?.tiktokPixelId || marketing?.abTestEnabled || capiActive ? "Đã cấu hình" : undefined,
+    },
+    {
+      id: "conversion",
+      label: "Tăng chuyển đổi (Popup & Chat)",
+      shortDesc: "Link đẹp, nút Zalo/FB, Popup & Toast",
+      guideTitle: "Giữ chân khách & tăng tỷ lệ để lại số điện thoại",
+      guideDesc: "Tùy chỉnh đường dẫn ngắn dễ nhớ, gắn nút nổi Chat Zalo/Messenger, thanh đếm ngược tạo khan hiếm, Popup ưu đãi khi khách định rời trang và Social Proof Toast.",
+      guideTip: "Nhớ bấm “Lưu cấu hình Marketing” rồi bấm “Xuất bản” lại để cập nhật lên trang công khai.",
+      icon: <Sparkles className="w-4 h-4 text-amber-600" />,
+      activeBadge: marketing?.popupEnabled || marketing?.zaloUrl || marketing?.countdownEnabled ? "Đã bật" : undefined,
+    },
+    {
+      id: "ai_dev",
+      label: "AI, Webhook & Kết nối",
+      shortDesc: "Chọn AI, Google Sheets, n8n & MCP",
+      guideTitle: "Tùy chọn mô hình AI & đồng bộ dữ liệu ngoài",
+      guideDesc: "Chọn dùng AI hệ thống hoặc nhập API key riêng (BYOK), tự động đẩy khách mới sang Google Sheets / n8n / Zapier qua Webhook và tạo API Token kết nối Cursor/Claude.",
+      guideTip: "Có sẵn đoạn mã Google Apps Script copy 1 chạm ở mục Webhook để đẩy lead thẳng vào Google Sheet.",
+      icon: <Zap className="w-4 h-4 text-slate-700" />,
+      activeBadge: webhookActive ? "Webhook Bật" : undefined,
+    },
+  ];
+
+  const currentCat = categories.find((c) => c.id === activeCategory) || categories[0];
+
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+    <div className="flex-1 flex flex-col min-h-0 bg-slate-50/70">
+      {/* Thanh tiêu đề toàn trang Cài đặt */}
+      <div className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 flex-shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
+            Trung tâm Cài đặt — {brandName || "Dự án"}
+          </h2>
+          <p className="text-[11px] text-slate-500 hidden sm:block">
+            Chọn từng mục bên trái để xem hướng dẫn dễ hiểu và cấu hình linh hoạt cho dự án của bạn.
+          </p>
+        </div>
+        {onBackToEditor && (
+          <button
+            type="button"
+            onClick={onBackToEditor}
+            className="btn-ghost min-h-[38px] px-3 py-1.5 text-xs font-bold flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Quay lại chỉnh trang
+          </button>
+        )}
+      </div>
+
+      {/* Bố cục 2 cột: Menu trái + Nội dung phải */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* Menu điều hướng Cài đặt */}
+        <nav
+          aria-label="Danh mục cài đặt"
+          className="lg:w-72 xl:w-80 flex-shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200/80 p-3 lg:p-4 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto"
+        >
+          {categories.map((cat) => {
+            const active = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActiveCategory(cat.id)}
+                className={`flex-shrink-0 lg:w-full text-left rounded-2xl p-3 border transition flex items-start gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  active
+                    ? "bg-blue-50/90 border-blue-200 shadow-sm"
+                    : "bg-white border-slate-200/70 hover:bg-slate-50 hover:border-slate-300"
+                }`}
+              >
+                <span className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${active ? "bg-white shadow-sm" : "bg-slate-100"}`}>
+                  {cat.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className={`text-xs font-extrabold truncate ${active ? "text-blue-900" : "text-slate-900"}`}>
+                      {cat.label}
+                    </span>
+                    {cat.activeBadge && (
+                      <span className="hidden lg:inline-flex px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold flex-shrink-0">
+                        {cat.activeBadge}
+                      </span>
+                    )}
+                  </div>
+                  <p className="hidden lg:block text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                    {cat.shortDesc}
+                  </p>
+                </div>
+                <ChevronRight className={`hidden lg:block w-4 h-4 mt-1 flex-shrink-0 ${active ? "text-blue-600" : "text-slate-300"}`} />
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Vùng nội dung chính */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <div className="max-w-3xl mx-auto space-y-5">
+            {/* Thẻ giải thích dễ hiểu */}
+            <div className="rounded-2xl bg-gradient-to-br from-blue-50/90 via-white to-indigo-50/50 border border-blue-200/80 p-4 sm:p-5 space-y-2">
+              <div className="flex items-center gap-2 text-blue-800">
+                <Info className="w-4 h-4 flex-shrink-0" />
+                <h3 className="text-sm sm:text-base font-extrabold">{currentCat.guideTitle}</h3>
+              </div>
+              <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">{currentCat.guideDesc}</p>
+              <p className="text-[11px] font-semibold text-blue-700 bg-white/80 border border-blue-100 rounded-xl px-3 py-2">
+                💡 Mẹo nhanh: {currentCat.guideTip}
+              </p>
+            </div>
+
+      {activeCategory === "ai_dev" && (
       <Section
         icon={<Zap className="w-4 h-4 text-amber-500" />}
         title="Trí tuệ nhân tạo"
@@ -313,7 +473,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </div>
         )}
       </Section>
+      )}
 
+      {activeCategory === "notifications" && (
       <Section
         icon={<Bell className="w-4 h-4 text-blue-600" />}
         title="Thông báo khách mới qua Telegram"
@@ -364,8 +526,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           <p className={`text-[11px] font-semibold ${testResult.ok ? "text-emerald-600" : "text-rose-600"}`}>{testResult.message}</p>
         )}
       </Section>
+      )}
 
-      {/* Thông báo qua Email (Resend) (C3) */}
+      {activeCategory === "notifications" && (
       <Section
         icon={<Mail className="w-4 h-4 text-emerald-600" />}
         title="Thông báo khách mới qua Email"
@@ -425,8 +588,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
         </div>
         {emailMsg && <p className="text-[11px] font-semibold text-emerald-600">{emailMsg}</p>}
       </Section>
+      )}
 
-      {/* Đồng bộ Webhook CRM / Google Sheets / n8n (C3) */}
+      {activeCategory === "ai_dev" && (
       <Section
         icon={<Webhook className="w-4 h-4 text-rose-600" />}
         title="Đồng bộ Webhook (CRM / Google Sheets / n8n)"
@@ -563,8 +727,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </div>
         )}
       </Section>
+      )}
 
-      {/* Email cảm ơn tự động cho khách (Phase 02) */}
+      {activeCategory === "notifications" && (
       <Section
         icon={<Mail className="w-4 h-4 text-emerald-600" />}
         title="Email tự động cho khách (Auto-Reply)"
@@ -654,8 +819,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
         </div>
         {autoReplyMsg && <p className="text-[11px] font-semibold text-emerald-600">{autoReplyMsg}</p>}
       </Section>
+      )}
 
-      {/* Meta Conversions API Server-side (Phase 03) */}
+      {activeCategory === "ads" && (
       <Section
         icon={<Shield className="w-4 h-4 text-blue-600" />}
         title="Meta Conversions API (CAPI Server-side)"
@@ -754,8 +920,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
         </div>
         {capiMsg && <p className="text-[11px] font-semibold text-emerald-600">{capiMsg}</p>}
       </Section>
+      )}
 
-      {/* Tài khoản nhận cọc VietQR cho CRM (Phase 01) */}
+      {activeCategory === "vietqr" && (
       <Section
         icon={<CreditCard className="w-4 h-4 text-emerald-600" />}
         title="Tài khoản nhận cọc VietQR (CRM)"
@@ -842,7 +1009,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
         </button>
         {vqMsg && <p className="text-[11px] font-semibold text-emerald-600">{vqMsg}</p>}
       </Section>
+      )}
 
+      {activeCategory === "ai_dev" && (
       <Section
         icon={<Plug className="w-4 h-4 text-indigo-600" />}
         title="Kết nối MCP & API Token"
@@ -946,7 +1115,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           Công cụ: list_blocks, read_block, patch_block, reorder_blocks, deploy_site, generate_landing_page, publish_landing_page, get_crm_leads.
         </p>
       </Section>
+      )}
 
+      {activeCategory === "domain" && (
       <Section
         icon={<Globe className="w-4 h-4 text-cyan-600" />}
         title="Tên miền riêng & SSL tự động"
@@ -1130,15 +1301,20 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
           </p>
         )}
       </Section>
+      )}
 
-      {onSaveMarketing && (
+      {(activeCategory === "ads" || activeCategory === "conversion") && onSaveMarketing && (
         <MarketingSettingsSection
           marketing={marketing}
           brandName={brandName || "PromptToSite"}
           publishedSlug={publishedSlug}
+          group={activeCategory}
           onSaveMarketing={onSaveMarketing}
         />
       )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

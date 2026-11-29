@@ -18,6 +18,7 @@ interface Props {
   marketing?: MarketingConfig;
   brandName: string;
   publishedSlug?: string;
+  group?: "all" | "ads" | "conversion";
   onSaveMarketing: (next: MarketingConfig | undefined) => void;
 }
 
@@ -29,7 +30,7 @@ function toDatetimeLocalValue(iso?: string): string {
   return new Date(d.getTime() - offset).toISOString().slice(0, 16);
 }
 
-export function MarketingSettingsSection({ marketing, brandName, publishedSlug, onSaveMarketing }: Props) {
+export function MarketingSettingsSection({ marketing, brandName, publishedSlug, group = "all", onSaveMarketing }: Props) {
   const [customSlug, setCustomSlug] = useState(marketing?.customSlug || "");
   const [metaPixelId, setMetaPixelId] = useState(marketing?.metaPixelId || "");
   const [tiktokPixelId, setTiktokPixelId] = useState(marketing?.tiktokPixelId || "");
@@ -185,7 +186,8 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-4 space-y-3">
+      {(group === "all" || group === "ads") && (
+        <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-5 space-y-3">
         <div className="flex items-start gap-3">
           <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
             <BarChart3 className="w-4 h-4" />
@@ -237,8 +239,10 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
           </div>
         </div>
       </section>
+      )}
 
-      <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-4 space-y-3">
+      {(group === "all" || group === "conversion") && (
+      <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-5 space-y-3">
         <div className="flex items-start gap-3">
           <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
             <MessageCircle className="w-4 h-4" />
@@ -418,7 +422,12 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
             </label>
           </div>
 
-          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+        </div>
+      </section>
+      )}
+
+      {(group === "all" || group === "ads") && (
+        <section className="rounded-2xl bg-white ring-1 ring-slate-200 shadow-soft p-5 space-y-2.5">
             <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
               <span>Thử nghiệm A/B Hero (50% khách thấy Bản B)</span>
               <input
@@ -481,24 +490,25 @@ export function MarketingSettingsSection({ marketing, brandName, publishedSlug, 
                 />
               </div>
             )}
-          </div>
+        </section>
+      )}
 
-          <button
-            type="button"
-            onClick={handleSave}
-            className="btn-primary w-full min-h-[40px] py-2 text-xs justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <Check className="w-3.5 h-3.5" />
-            Lưu cấu hình Marketing
-          </button>
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={handleSave}
+          className="btn-primary w-full min-h-[42px] py-2.5 text-xs font-bold justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        >
+          <Check className="w-3.5 h-3.5" />
+          Lưu cấu hình Marketing
+        </button>
 
-          {statusMsg && (
-            <p className={`text-[11px] font-semibold leading-relaxed ${statusMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>
-              {statusMsg.text}
-            </p>
-          )}
-        </div>
-      </section>
+        {statusMsg && (
+          <p className={`text-[11px] font-semibold leading-relaxed ${statusMsg.ok ? "text-emerald-600" : "text-rose-600"}`}>
+            {statusMsg.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

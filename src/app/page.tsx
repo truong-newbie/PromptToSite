@@ -779,9 +779,13 @@ export default function StudioPage() {
 
       {/* ============================ THÂN TRANG ============================ */}
       <div className="flex-1 flex min-h-0">
-        {/* ---------- Cột trái: trợ lý, khách hàng, cài đặt ---------- */}
+        {/* ---------- Cột trái: trợ lý, khách hàng, cài đặt (mở rộng toàn trang khi ở Cài đặt) ---------- */}
         <aside
-          className={`${mobileView === "panel" ? "flex" : "hidden"} lg:flex w-full lg:w-[400px] xl:w-[430px] flex-shrink-0 flex-col bg-white border-r border-slate-200/80 min-h-0`}
+          className={`${
+            tab === "settings"
+              ? "flex w-full"
+              : `${mobileView === "panel" ? "flex" : "hidden"} lg:flex w-full lg:w-[400px] xl:w-[430px] border-r border-slate-200/80`
+          } flex-shrink-0 flex-col bg-white min-h-0`}
         >
           <nav className="flex gap-1 p-2 border-b border-slate-100 overflow-x-auto" role="tablist" aria-label="Bảng điều khiển Studio">
             {tabs.map((t) => (
@@ -851,6 +855,10 @@ export default function StudioPage() {
               marketing={blockDoc.marketing}
               brandName={blockDoc.theme.brandName}
               publishedSlug={siteMeta.publishedSlug}
+              onBackToEditor={() => {
+                setTab("chat");
+                setMobileView("preview");
+              }}
               onSaveMarketing={(nextMarketing) => {
                 const nextDoc = { ...blockDoc };
                 if (nextMarketing) nextDoc.marketing = nextMarketing;
@@ -863,7 +871,7 @@ export default function StudioPage() {
         </aside>
 
         {/* ---------- Cột phải: xem trước ---------- */}
-        <main className={`${mobileView === "preview" ? "flex" : "hidden"} lg:flex flex-1 min-w-0 canvas-dots p-3 md:p-6 relative`}>
+        <main className={`${tab === "settings" ? "hidden" : `${mobileView === "preview" ? "flex" : "hidden"} lg:flex`} flex-1 min-w-0 canvas-dots p-3 md:p-6 relative`}>
           <div
             className="mx-auto w-full h-full flex flex-col rounded-2xl bg-white shadow-float ring-1 ring-slate-300/60 overflow-hidden transition-[max-width] duration-300 ease-out"
             style={{ maxWidth: DEVICE_WIDTH[device] }}
