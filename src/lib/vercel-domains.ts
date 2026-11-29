@@ -104,6 +104,8 @@ function mapVerificationList(raw: unknown): VercelVerificationRecord[] {
     .filter((v) => v.domain && v.value);
 }
 
+const VERCEL_TIMEOUT_MS = 15_000;
+
 export async function addDomainToVercel(domain: string): Promise<VercelDomainResult> {
   if (!isVercelDomainsConfigured()) {
     return { ok: true, verified: false };
@@ -117,7 +119,7 @@ export async function addDomainToVercel(domain: string): Promise<VercelDomainRes
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ name: domain.trim().toLowerCase() }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -148,11 +150,11 @@ export async function getVercelDomainStatus(domain: string): Promise<VercelDomai
     const [domRes, cfgRes] = await Promise.all([
       fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${clean}${teamQs}`, {
         headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
       }),
       fetch(`https://api.vercel.com/v6/domains/${clean}/config${teamQs}`, {
         headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
       }),
     ]);
     const domData = await domRes.json().catch(() => ({}));
@@ -183,15 +185,22 @@ export async function verifyVercelDomain(domain: string): Promise<VercelDomainRe
   const { token, projectId, teamQs } = getVercelContext();
   const clean = encodeURIComponent(domain.trim().toLowerCase());
   try {
-    const res = await fetch(
-      `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${clean}/verify${teamQs}`,
-      {
-        method: "POST",
+    const [res, cfgRes] = await Promise.all([
+      fetch(
+        `https://api.vercel.com/v9/projects/${encodeURIComponent(projectId)}/domains/${clean}/verify${teamQs}`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
+        }
+      ),
+      fetch(`https://api.vercel.com/v6/domains/${clean}/config${teamQs}`, {
         headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(8000),
-      }
-    );
+        signal: AbortSignal.timeout(VERCEL_TIMEOUT_MS),
+      }).catch(() => null),
+    ]);
     const data = await res.json().catch(() => ({}));
+    const cfgData = cfgRes ? await cfgRes.json().catch(() => ({})) : {};
     if (!res.ok) {
       return {
         ok: false,
@@ -204,10 +213,14 @@ export async function verifyVercelDomain(domain: string): Promise<VercelDomainRe
     return {
       ok: true,
       verified: Boolean(data.verified),
+      misconfigured: Boolean(cfgData?.misconfigured),
       verification: mapVerificationList(data.verification),
     };
   } catch (err: any) {
-    return { ok: false, verified: false, error: err?.message || "Lỗi xác minh Vercel" };
+    const msg = err?.name === "TimeoutError"
+      ? "Kết nối kiểm tra DNS tới Vercel bị quá thời gian chờ. Vui lòng thử bấm lại sau vài giây."
+      : err?.message || "Lỗi xác minh Vercel";
+    return { ok: false, verified: false, error: msg };
   }
 }
 

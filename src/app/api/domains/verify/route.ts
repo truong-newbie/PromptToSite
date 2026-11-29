@@ -4,12 +4,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { getProjectById, updateProjectCustomDomain } from "@/lib/store";
 import {
   analyzeDomainDnsInstruction,
-  getVercelDomainStatus,
   isVercelDomainsConfigured,
   verifyVercelDomain,
 } from "@/lib/vercel-domains";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export async function POST(req: Request) {
   try {
@@ -33,8 +33,7 @@ export async function POST(req: Request) {
 
     // 1. Chế độ Vercel Domains API (production / khi đã cấu hình VERCEL_API_TOKEN)
     if (isVercelDomainsConfigured()) {
-      await verifyVercelDomain(domain);
-      const status = await getVercelDomainStatus(domain);
+      const status = await verifyVercelDomain(domain);
       if (!status.ok) {
         return NextResponse.json(
           { success: false, error: status.error || "Không kiểm tra được tên miền trên Vercel." },
