@@ -23,7 +23,8 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const prompt = String(body.prompt ?? "").trim().slice(0, 4000);
-    const provider = String(body.provider ?? "auto");
+    const rawProvider = String(body.provider ?? "auto").trim().toLowerCase();
+    const normalizedProvider = rawProvider === "gemini" || rawProvider === "openai" || rawProvider === "mock" ? rawProvider : "auto";
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     const explicitIndustry = body.industry as IndustryType | undefined;
     const mode =
@@ -68,8 +69,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const useSystemAi = provider === "auto" && !apiKey;
-    let effectiveProvider = provider;
+    const isByok = (normalizedProvider === "gemini" || normalizedProvider === "openai") && Boolean(apiKey);
+    const useSystemAi = !isByok && normalizedProvider !== "mock";
+    let effectiveProvider = isByok ? normalizedProvider : normalizedProvider === "mock" ? "mock" : "auto";
     let upgradeRequired = false;
     let quotaFallbackReason: string | undefined;
 
@@ -170,6 +172,7 @@ export async function POST(req: Request) {
         industry: explicitIndustry || "general",
         blockDoc: out.blockDoc,
         html: out.html,
+        blockHtml: out.blockHtml,
       });
     }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Coffee, Flower2, GraduationCap, ImagePlus, LayoutTemplate, Loader2, Shirt, Sparkles, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, Coffee, Flower2, GraduationCap, ImagePlus, LayoutTemplate, Loader2, Shirt, Sparkles, Square, Wand2, X } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { OnboardingWizard } from "./OnboardingWizard";
 
@@ -12,10 +12,9 @@ export interface ChatMessage {
 }
 
 export const GENERATION_STEPS = [
-  "Phân tích ngành hàng và ý tưởng",
-  "Chọn khối giao diện phù hợp",
-  "Viết nội dung theo công thức AIDA",
-  "Dựng trang và tối ưu cho mobile",
+  "Định vị thương hiệu & dựng Hero",
+  "Thiết kế khối Giá trị & Dịch vụ",
+  "Hoàn thiện Bảng giá, Đánh giá & CTA",
 ];
 
 const SUGGESTIONS = [
@@ -61,10 +60,11 @@ interface Props {
   generating: boolean;
   step: number;
   onSend: (prompt: string, imageData?: { mimeType: string; base64: string }) => void;
+  onStop?: () => void;
   onOpenTemplates?: () => void;
 }
 
-export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates }: Props) {
+export function ChatPanel({ messages, generating, step, onSend, onStop, onOpenTemplates }: Props) {
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState<ChatImageAttachment | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -156,23 +156,38 @@ export function ChatPanel({ messages, generating, step, onSend, onOpenTemplates 
         {generating && (
           <div className="flex gap-2.5 animate-fade-up">
             <PromptToSiteLogo className="w-7 h-7 mt-0.5" />
-            <div className="rounded-2xl rounded-tl-md bg-slate-100 px-4 py-3 space-y-2 min-w-[240px]">
-              {GENERATION_STEPS.map((label, i) => {
-                const done = i < step;
-                const active = i === step;
-                return (
-                  <div key={label} className={`flex items-center gap-2 text-xs transition ${done || active ? "text-slate-700" : "text-slate-400"}`}>
-                    <span
-                      className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${
-                        done ? "bg-emerald-500 text-white" : active ? "bg-blue-100 text-blue-600" : "bg-slate-200"
-                      }`}
-                    >
-                      {done ? <Check className="w-2.5 h-2.5" strokeWidth={3} /> : active ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-                    </span>
-                    <span className={active ? "font-semibold" : ""}>{label}</span>
-                  </div>
-                );
-              })}
+            <div className="rounded-2xl rounded-tl-md bg-slate-100 px-4 py-3 space-y-2.5 min-w-[250px] border border-slate-200/80">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wide">AI đang dựng trực tiếp</span>
+                {onStop && (
+                  <button
+                    type="button"
+                    onClick={onStop}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                    Dừng
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {GENERATION_STEPS.map((label, i) => {
+                  const done = i < step;
+                  const active = i === step;
+                  return (
+                    <div key={label} className={`flex items-center gap-2 text-xs transition ${done || active ? "text-slate-800" : "text-slate-400"}`}>
+                      <span
+                        className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${
+                          done ? "bg-emerald-500 text-white" : active ? "bg-blue-100 text-blue-600" : "bg-slate-200"
+                        }`}
+                      >
+                        {done ? <Check className="w-2.5 h-2.5" strokeWidth={3} /> : active ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                      </span>
+                      <span className={active ? "font-semibold" : ""}>{label}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

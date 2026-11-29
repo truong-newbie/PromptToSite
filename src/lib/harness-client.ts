@@ -130,6 +130,32 @@ export async function generateViaHarness(
   return callHarness("POST", "/internal/generate", userId, payload, 45_000);
 }
 
+export async function generateStageViaHarness(
+  userId: string,
+  payload: {
+    stage: "blueprint" | "body" | "conversion";
+    prompt: string;
+    industry?: string;
+    provider?: string;
+    userApiKey?: string;
+    brandHint?: string;
+    imageData?: { mimeType: string; base64Data: string };
+    blockDoc?: BlockDocumentV2;
+  }
+): Promise<{
+  success: boolean;
+  stage: "blueprint" | "body" | "conversion";
+  industry: string;
+  blockDoc: BlockDocumentV2;
+  updatedBlockIds: string[];
+  blocksHtml: Record<string, string>;
+  shellHtml?: string;
+  provider?: string;
+  notice?: string;
+}> {
+  return callHarness("POST", "/internal/generate-stage", userId, payload, 45_000);
+}
+
 export async function patchBlockViaHarness(
   userId: string,
   payload: {
@@ -142,8 +168,10 @@ export async function patchBlockViaHarness(
   }
 ): Promise<{
   success: boolean;
+  blockId?: string;
   blockDoc: BlockDocumentV2;
   html: string;
+  blockHtml?: string;
   provider?: string;
 }> {
   return callHarness("POST", "/internal/patch-block", userId, payload, 45_000);

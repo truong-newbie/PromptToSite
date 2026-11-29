@@ -33,6 +33,7 @@ import {
   Layers,
   LayoutTemplate,
   Gauge,
+  X,
   Sparkles,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
@@ -141,6 +142,8 @@ export default function StudioPage() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const generateAbortRef = useRef<AbortController | null>(null);
+  const iframeLoadedResolveRef = useRef<(() => void) | null>(null);
   const hydrated = useRef(false);
   const knownVersion = useRef(0);
   const remoteApplied = useRef(false);
@@ -446,6 +449,11 @@ export default function StudioPage() {
         }
       }
 
+      if (event.data.type === "PROMPTTOSITE_IFRAME_READY") {
+        iframeLoadedResolveRef.current?.();
+        iframeLoadedResolveRef.current = null;
+      }
+
       if (event.data.type === "PROMPTTOSITE_OPEN_BLOCK_AI") {
         const bid = event.data.payload?.blockId;
         if (typeof bid === "string" && bid) {
@@ -482,7 +490,15 @@ export default function StudioPage() {
   };
 
   const handleAiPatchBlock = async (blockId: string, prompt: string, quickAction?: string) => {
+    if (patchingBlockId || generating) return;
     setPatchingBlockId(blockId);
+    postToPreview({
+      type: "PROMPTTOSITE_SET_BLOCK_BUSY",
+      blockId,
+      busy: true,
+      label: "AI đang chỉnh sửa khối này...",
+      scrollIntoView: true,
+    });
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -491,7 +507,7 @@ export default function StudioPage() {
           mode: "patch_block",
           prompt,
           ...(quickAction ? { quickAction } : {}),
-          blockDoc,
+          blockDoc: latest.current.blockDoc,
           targetBlockId: blockId,
           industry,
           provider: settings.aiProvider,
@@ -500,74 +516,241 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.success || !data.blockDoc) throw new Error(data.error || "Không sửa được khối");
-      setUndoStack((u) => [...u.slice(-49), blockDoc]);
+      setUndoStack((u) => [...u.slice(-49), latest.current.blockDoc]);
       setRedoStack([]);
-      loadPage(data.blockDoc, data.industry || industry, data.html);
+      if (typeof data.blockHtml === "string" && data.blockHtml.trim()) {
+        // Cập nhật state & thay đúng DOM khối đó trong iframe (0 reload, giữ nguyên vị trí cuộn)
+        setBlockDoc(data.blockDoc);
+        if (data.industry) setIndustry(data.industry);
+        postToPreview({
+          type: "PROMPTTOSITE_PATCH_BLOCK_DOM",
+          blockId,
+          html: data.blockHtml,
+          scrollIntoView: false,
+        });
+      } else {
+        loadPage(data.blockDoc, data.industry || industry, data.html);
+      }
       if (data.fallbackReason) {
         showToast(data.fallbackReason, data.upgradeRequired ? "error" : "ok");
       } else {
-        showToast(`Đã cập nhật khối bằng ${data.aiMode === "byok" ? "BYOK AI" : "AI hệ thống"}`);
+        showToast(`Đã cập nhật khối tức thì (${data.aiMode === "byok" ? "BYOK AI" : data.aiMode === "system" ? "AI hệ thống" : "Smart Engine"})`);
       }
     } catch (err: any) {
+      postToPreview({ type: "PROMPTTOSITE_SET_BLOCK_BUSY", blockId, busy: false });
       showToast(err?.message || "Chưa sửa được khối", "error");
     } finally {
       setPatchingBlockId(null);
     }
   };
 
+  const handleStopGenerate = () => {
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = null;
+    postToPreview({ type: "PROMPTTOSITE_CLEAR_SKELETONS" });
+    setGenerating(false);
+    showToast("Đã dừng tạo trang — giữ nguyên các khối đã hoàn thiện");
+  };
+
   const handleGenerate = async (prompt: string, imageData?: { mimeType: string; base64: string }) => {
     setTab("chat");
+    setAiBarBlockId(null);
     setMessages((prev) => [...prev, { role: "user", text: imageData ? `${prompt}\n[Đã đính kèm ảnh sản phẩm]` : prompt, time: clock() }]);
     setGenerating(true);
     setStep(0);
-    const ticker = setInterval(() => setStep((s) => Math.min(s + 1, GENERATION_STEPS.length - 1)), 650);
+
+    generateAbortRef.current?.abort();
+    const ac = new AbortController();
+    generateAbortRef.current = ac;
+
+    const prevDocSnapshot = latest.current.blockDoc;
+    let workingDoc: BlockDocumentV2 | null = null;
+    let detectedIndustry: IndustryType = industry;
+    let providerUsed = "smart-template-engine";
+    let fallbackNote = "";
+    let stageToken = "";
+
+    const waitIframeReady = () =>
+      new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          iframeLoadedResolveRef.current = null;
+          resolve();
+        };
+        iframeLoadedResolveRef.current = finish;
+        setTimeout(finish, 2500);
+      });
 
     try {
-      const [res] = await Promise.all([
-        fetch("/api/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: "full",
-            prompt,
-            provider: settings.aiProvider,
-            apiKey: settings.apiKey,
-            ...(imageData ? { imageData } : {}),
-          }),
+      // ===== GIAI ĐOẠN 1: Blueprint (Theme + Navbar + Hero) =====
+      const t1 = Date.now();
+      const res1 = await fetch("/api/generate-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
+        body: JSON.stringify({
+          stage: "blueprint",
+          prompt,
+          provider: settings.aiProvider,
+          apiKey: settings.apiKey,
+          ...(imageData ? { imageData } : {}),
         }),
-        sleep(1100), // đủ thời gian để người dùng thấy các bước xử lý
-      ]);
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || "Không tạo được trang");
+      });
+      const d1 = await res1.json();
+      if (!res1.ok || !d1.success || !d1.blockDoc) throw new Error(d1.error || "Không tạo được khung trang");
 
-      setUndoStack((u) => [...u.slice(-49), blockDoc]);
+      workingDoc = d1.blockDoc as BlockDocumentV2;
+      detectedIndustry = (d1.industry || "general") as IndustryType;
+      providerUsed = d1.provider || providerUsed;
+      if (typeof d1.stageToken === "string") stageToken = d1.stageToken;
+      if (d1.fallbackReason) fallbackNote = d1.fallbackReason;
+
+      setUndoStack((u) => [...u.slice(-49), prevDocSnapshot]);
       setRedoStack([]);
-      loadPage(data.blockDoc || data.config, data.industry, data.html);
-      setStep(GENERATION_STEPS.length);
-      setMobileView("preview");
+      setBlockDoc(workingDoc);
+      setIndustry(detectedIndustry);
+      setIsEditMode(false);
+      if (typeof d1.shellHtml === "string" && d1.shellHtml) {
+        const readyP = waitIframeReady();
+        setPreviewHtml(d1.shellHtml);
+        setStep(1);
+        setMobileView("preview");
+        await readyP;
+      } else {
+        setStep(1);
+      }
+      if (ac.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
-      const engine = data.provider === "smart-template-engine" ? "Smart Template Engine" : data.provider;
+      // Đánh dấu skeleton cho các khối chưa đổ & shimmer cho Giai đoạn 2
+      postToPreview({
+        type: "PROMPTTOSITE_SET_STAGE_SKELETONS",
+        activeBlockIds: ["blk_social", "blk_features"],
+        skeletonBlockIds: ["blk_pricing", "blk_testimonials", "blk_faq", "blk_cta", "blk_footer"],
+        label: "AI đang thiết kế Giá trị & Dịch vụ...",
+      });
+      if (Date.now() - t1 < 260) await sleep(260);
+      if (ac.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+      // ===== GIAI ĐOẠN 2: Body (Social Proof + Features) =====
+      const t2 = Date.now();
+      const res2 = await fetch("/api/generate-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
+        body: JSON.stringify({
+          stage: "body",
+          prompt,
+          industry: detectedIndustry,
+          provider: settings.aiProvider,
+          apiKey: settings.apiKey,
+          ...(stageToken ? { stageToken } : {}),
+          blockDoc: workingDoc,
+        }),
+      });
+      const d2 = await res2.json();
+      if (!res2.ok || !d2.success || !d2.blockDoc) throw new Error(d2.error || "Không tạo được khối dịch vụ");
+
+      workingDoc = d2.blockDoc as BlockDocumentV2;
+      if (d2.provider && d2.provider !== "smart-template-engine") providerUsed = d2.provider;
+      setBlockDoc(workingDoc);
+
+      const b2Html = (d2.blocksHtml || {}) as Record<string, string>;
+      for (const bid of (d2.updatedBlockIds || ["blk_social", "blk_features"]) as string[]) {
+        if (b2Html[bid]) {
+          postToPreview({
+            type: "PROMPTTOSITE_PATCH_BLOCK_DOM",
+            blockId: bid,
+            html: b2Html[bid],
+            scrollIntoView: bid === "blk_features",
+          });
+        }
+      }
+      setStep(2);
+      postToPreview({
+        type: "PROMPTTOSITE_SET_STAGE_SKELETONS",
+        activeBlockIds: ["blk_pricing", "blk_testimonials", "blk_cta"],
+        skeletonBlockIds: ["blk_faq", "blk_footer"],
+        label: "AI đang hoàn thiện Bảng giá, Đánh giá & CTA...",
+      });
+      if (Date.now() - t2 < 280) await sleep(280);
+      if (ac.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+      // ===== GIAI ĐOẠN 3: Conversion (Pricing + Testimonials + FAQ + CTA + Footer) =====
+      const res3 = await fetch("/api/generate-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ac.signal,
+        body: JSON.stringify({
+          stage: "conversion",
+          prompt,
+          industry: detectedIndustry,
+          provider: settings.aiProvider,
+          apiKey: settings.apiKey,
+          ...(stageToken ? { stageToken } : {}),
+          blockDoc: workingDoc,
+        }),
+      });
+      const d3 = await res3.json();
+      if (!res3.ok || !d3.success || !d3.blockDoc) throw new Error(d3.error || "Không hoàn thiện được khối chuyển đổi");
+
+      workingDoc = d3.blockDoc as BlockDocumentV2;
+      if (d3.provider && d3.provider !== "smart-template-engine") providerUsed = d3.provider;
+      setBlockDoc(workingDoc);
+
+      const b3Html = (d3.blocksHtml || {}) as Record<string, string>;
+      for (const bid of (d3.updatedBlockIds || ["blk_pricing", "blk_testimonials", "blk_faq", "blk_cta", "blk_footer"]) as string[]) {
+        if (b3Html[bid]) {
+          postToPreview({
+            type: "PROMPTTOSITE_PATCH_BLOCK_DOM",
+            blockId: bid,
+            html: b3Html[bid],
+            scrollIntoView: bid === "blk_pricing",
+          });
+        }
+      }
+      postToPreview({ type: "PROMPTTOSITE_CLEAR_SKELETONS" });
+      setStep(GENERATION_STEPS.length);
+
+      const engine = providerUsed === "smart-template-engine" ? "Smart Template Engine" : providerUsed;
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           text:
-            `Đã tạo trang 9 khối cho “${data.config.brandName}” bằng ${engine}.\n` +
-            `• Chuyển sang tab “Bố cục” để bật/tắt, kéo đổi thứ tự hoặc đổi biến thể từng khối.\n` +
-            `• Bấm “Sửa nhanh” phía trên để sửa trực tiếp chữ/ảnh hoặc đổi màu thương hiệu.` +
-            (data.fallbackReason ? `\n\nLưu ý: ${data.fallbackReason}` : ""),
+            `Đã dựng trực tiếp 9 khối cho “${workingDoc!.theme.brandName}” qua 3 giai đoạn bằng ${engine}.\n` +
+            `• Bấm trực tiếp vào bất kỳ khối nào trên trang để mở thanh AI sửa tức thì tại chỗ (không tải lại trang).\n` +
+            `• Hoặc dùng tab “Bố cục” để đổi biến thể, kéo thả thứ tự và tinh chỉnh từng mục.` +
+            (fallbackNote ? `\n\nLưu ý: ${fallbackNote}` : ""),
           time: clock(),
         },
       ]);
       confetti({ particleCount: 50, spread: 60, origin: { x: 0.7, y: 0.5 } });
     } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: `Chưa tạo được trang: ${err?.message || "lỗi không xác định"}. Bạn thử lại nhé.`, time: clock() },
-      ]);
+      postToPreview({ type: "PROMPTTOSITE_CLEAR_SKELETONS" });
+      if (err?.name === "AbortError" || ac.signal.aborted) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            text: workingDoc
+              ? `Đã dừng tạo trang giữa chừng. Các khối đã hoàn thiện cho “${workingDoc.theme.brandName}” vẫn được giữ nguyên trên khung xem trước.`
+              : "Đã dừng yêu cầu tạo trang.",
+            time: clock(),
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: `Chưa tạo được trang: ${err?.message || "lỗi không xác định"}. Bạn thử lại nhé.`, time: clock() },
+        ]);
+      }
     } finally {
-      clearInterval(ticker);
-      setGenerating(false);
+      if (generateAbortRef.current === ac) {
+        generateAbortRef.current = null;
+        setGenerating(false);
+      }
     }
   };
 
@@ -910,6 +1093,7 @@ export default function StudioPage() {
               generating={generating}
               step={step}
               onSend={handleGenerate}
+              onStop={handleStopGenerate}
               onOpenTemplates={() => setTemplateModalOpen(true)}
             />
           )}
@@ -918,7 +1102,10 @@ export default function StudioPage() {
               doc={blockDoc}
               selectedBlockId={selectedBlockId}
               patchingBlockId={patchingBlockId}
-              onSelectBlock={(bid) => setSelectedBlockId(bid)}
+              onSelectBlock={(bid) => {
+                setSelectedBlockId(bid);
+                postToPreview({ type: "PROMPTTOSITE_SELECT_BLOCK", blockId: bid, scrollIntoView: true });
+              }}
               onToggleVisible={(bid) => updateDocWithHistory((prev) => toggleBlockVisibility(prev, bid), true)}
               onMoveBlock={(bid, dir) => updateDocWithHistory((prev) => moveBlock(prev, bid, dir), true)}
               onReorderBlocks={(ids) => updateDocWithHistory((prev) => reorderBlocks(prev, ids), true)}
@@ -1102,37 +1289,42 @@ export default function StudioPage() {
                 const activeBlk = blockDoc.blocks.find((b) => b.id === aiBarBlockId);
                 const blkLabel = activeBlk ? (BLOCK_CATALOG[activeBlk.type]?.label || activeBlk.type) : aiBarBlockId;
                 const isBusy = patchingBlockId === aiBarBlockId;
+                const closeBar = () => {
+                  setAiBarBlockId(null);
+                  postToPreview({ type: "PROMPTTOSITE_SELECT_BLOCK", blockId: null });
+                };
                 return (
-                  <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-xl bg-white/95 backdrop-blur-md border border-blue-200 rounded-2xl shadow-xl p-3 space-y-2 animate-pop">
+                  <div className="absolute top-3 inset-x-3 mx-auto z-30 max-w-xl bg-white/95 backdrop-blur-md border border-blue-200 rounded-2xl shadow-xl p-3 space-y-2 animate-pop">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-slate-900 inline-flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-blue-600" />
                         Sửa khối “{blkLabel}” bằng AI
+                        {isBusy && <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">Đang cập nhật trực tiếp...</span>}
                       </span>
                       <button
                         type="button"
-                        onClick={() => setAiBarBlockId(null)}
+                        onClick={closeBar}
                         aria-label="Đóng thanh sửa AI"
-                        className="text-xs font-bold text-slate-400 hover:text-slate-700 px-1.5 py-0.5 rounded-lg hover:bg-slate-100"
+                        className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
-                        ✕
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {[
-                        { label: "Ngắn gọn hơn", prompt: "Viết lại khối này ngắn gọn, súc tích hơn 30%" },
-                        { label: "Tăng khan hiếm", prompt: "Nhấn mạnh ưu đãi có hạn và lời kêu gọi hành động mạnh hơn" },
-                        { label: "Chuyên nghiệp hơn", prompt: "Viết lại theo giọng văn chuyên gia uy tín, thuyết phục hơn" },
+                        { label: "Rút gọn", action: "shorter", prompt: "Rút gọn khối này ngắn hơn 30%" },
+                        { label: "Mạnh mẽ hơn", action: "persuasive", prompt: "Viết thuyết phục CRO mạnh mẽ hơn" },
+                        { label: "Thêm số liệu", action: "metrics", prompt: "Thêm số liệu định lượng tăng uy tín" },
+                        { label: "Tăng khan hiếm", action: "urgent", prompt: "Nhấn mạnh ưu đãi giới hạn hôm nay" },
                       ].map((chip) => (
                         <button
                           key={chip.label}
                           type="button"
                           disabled={isBusy}
                           onClick={async () => {
-                            await handleAiPatchBlock(aiBarBlockId, chip.prompt);
-                            setAiBarBlockId(null);
+                            await handleAiPatchBlock(aiBarBlockId, chip.prompt, chip.action);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {chip.label}
                         </button>
@@ -1145,7 +1337,6 @@ export default function StudioPage() {
                         if (!aiBarPrompt.trim() || isBusy) return;
                         await handleAiPatchBlock(aiBarBlockId, aiBarPrompt.trim());
                         setAiBarPrompt("");
-                        setAiBarBlockId(null);
                       }}
                     >
                       <input
@@ -1153,7 +1344,7 @@ export default function StudioPage() {
                         value={aiBarPrompt}
                         onChange={(e) => setAiBarPrompt(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Escape") setAiBarBlockId(null);
+                          if (e.key === "Escape") closeBar();
                         }}
                         placeholder={`Nhập yêu cầu sửa khối ${blkLabel.toLowerCase()}...`}
                         className="field py-1.5 text-xs flex-1 bg-white"
@@ -1161,7 +1352,7 @@ export default function StudioPage() {
                       <button
                         type="submit"
                         disabled={isBusy || !aiBarPrompt.trim()}
-                        className="btn-primary px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+                        className="btn-primary px-3 py-1.5 text-xs font-bold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {isBusy ? "Đang sửa..." : "Áp dụng"}
                       </button>
@@ -1172,21 +1363,37 @@ export default function StudioPage() {
               <iframe
                 ref={iframeRef}
                 srcDoc={previewHtml}
+                onLoad={() => {
+                  iframeLoadedResolveRef.current?.();
+                  iframeLoadedResolveRef.current = null;
+                }}
                 title="Xem trước landing page"
                 className="w-full h-full border-0"
                 sandbox="allow-scripts allow-forms allow-same-origin"
               />
 
-              {generating && (
-                <div className="absolute inset-0 bg-white/85 backdrop-blur-sm p-8 space-y-6 animate-pop">
-                  <div className="h-8 w-1/3 rounded-lg skeleton animate-shimmer" />
-                  <div className="space-y-3 pt-6">
+              {generating && step === 0 && (
+                <div className="absolute inset-0 bg-white/85 backdrop-blur-sm p-4 sm:p-8 space-y-6 animate-pop">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 text-white text-xs font-bold shadow-md">
+                      <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+                      AI đang khởi tạo khung thương hiệu & Hero...
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStopGenerate}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      Dừng tạo
+                    </button>
+                  </div>
+                  <div className="space-y-3 pt-4">
                     <div className="h-10 w-3/4 rounded-lg skeleton animate-shimmer" />
                     <div className="h-10 w-1/2 rounded-lg skeleton animate-shimmer" />
                     <div className="h-4 w-2/3 rounded skeleton animate-shimmer mt-4" />
                     <div className="h-4 w-1/2 rounded skeleton animate-shimmer" />
                   </div>
-                  <div className="grid grid-cols-3 gap-4 pt-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6">
                     {[0, 1, 2].map((i) => (
                       <div key={i} className="h-28 rounded-2xl skeleton animate-shimmer" />
                     ))}
