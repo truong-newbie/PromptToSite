@@ -136,6 +136,7 @@ export async function patchBlockViaHarness(
     blockDoc: BlockDocumentV2;
     blockId: string;
     prompt: string;
+    quickAction?: string;
     provider?: string;
     userApiKey?: string;
   }

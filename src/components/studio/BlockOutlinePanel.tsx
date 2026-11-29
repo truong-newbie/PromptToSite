@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { BLOCK_CATALOG, BlockDocumentV2 } from "@/lib/blocks/v2/types";
 
@@ -26,7 +27,7 @@ interface Props {
   onAddListItem: (blockId: string) => void;
   onRemoveListItem: (blockId: string, idx: number) => void;
   onUpdateField?: (blockId: string, field: string, value: string) => void;
-  onAiPatchBlock: (blockId: string, prompt: string) => Promise<void>;
+  onAiPatchBlock: (blockId: string, prompt: string, quickAction?: string) => Promise<void>;
 }
 
 const LIST_BLOCK_TYPES = new Set(["socialProof", "features", "gallery", "pricing", "testimonials", "faq"]);
@@ -224,19 +225,21 @@ export function BlockOutlinePanel({
                 )}
 
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {[
-                      { label: "Ngắn gọn hơn", prompt: "Viết lại khối này ngắn gọn, súc tích hơn 30% nhưng vẫn giữ ý chính" },
-                      { label: "Tăng khan hiếm", prompt: "Viết lại khối này nhấn mạnh ưu đãi có hạn và tính khẩn cấp để tăng tỷ lệ chốt đơn" },
-                      { label: "Chuyên nghiệp hơn", prompt: "Viết lại khối này theo văn phong chuyên gia uy tín, thuyết phục hơn" },
+                      { label: "Rút gọn", action: "shorter", prompt: "Rút gọn câu chữ ngắn hơn 30%" },
+                      { label: "Thuyết phục hơn", action: "persuasive", prompt: "Tối ưu văn phong CRO thuyết phục hơn" },
+                      { label: "Tăng FOMO", action: "urgent", prompt: "Tăng tính khẩn cấp và ưu đãi có hạn" },
+                      { label: "Sang trọng", action: "luxury", prompt: "Nâng cấp giọng văn sang trọng cao cấp" },
                     ].map((preset) => (
                       <button
-                        key={preset.label}
+                        key={preset.action}
                         type="button"
                         disabled={isPatching}
-                        onClick={() => void onAiPatchBlock(block.id, preset.prompt)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600 text-[10px] font-semibold transition disabled:opacity-40"
+                        onClick={() => void onAiPatchBlock(block.id, preset.prompt, preset.action)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200/70 text-slate-700 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
                       >
+                        <Wand2 className="w-2.5 h-2.5 text-blue-600" />
                         {preset.label}
                       </button>
                     ))}

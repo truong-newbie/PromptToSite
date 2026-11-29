@@ -145,10 +145,12 @@ export async function POST(req: Request) {
     }
 
     if (mode === "patch_block" && isBlockDocumentV2(body.blockDoc) && typeof body.targetBlockId === "string") {
+      const quickAction = typeof body.quickAction === "string" ? body.quickAction.trim() : undefined;
       const out = await patchBlockViaHarness(user.id, {
         blockDoc: body.blockDoc,
         blockId: body.targetBlockId,
         prompt,
+        ...(quickAction ? { quickAction } : {}),
         provider: effectiveProvider,
         userApiKey: apiKey,
       });

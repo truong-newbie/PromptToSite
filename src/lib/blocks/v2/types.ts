@@ -98,6 +98,8 @@ export const BLOCK_CATALOG: Record<
       { id: "split-image", label: "Chia 2 cột kèm ảnh" },
       { id: "centered-banner", label: "Căn giữa banner rộng" },
       { id: "dark-spotlight", label: "Nền tối tương phản cao" },
+      { id: "editorial-luxury", label: "Tạp chí cao cấp" },
+      { id: "video-lead", label: "Hero kèm Form nhanh" },
     ],
   },
   socialProof: {
@@ -115,6 +117,7 @@ export const BLOCK_CATALOG: Record<
       { id: "three-col-cards", label: "3 cột thẻ nổi" },
       { id: "alternating-rows", label: "Danh sách hàng dọc" },
       { id: "icon-list", label: "Lưới danh sách gọn" },
+      { id: "bento-grid", label: "Lưới Bento hiện đại" },
     ],
   },
   gallery: {
@@ -139,6 +142,7 @@ export const BLOCK_CATALOG: Record<
     variants: [
       { id: "three-tier-cards", label: "3 cột gói nổi bật" },
       { id: "comparison-highlight", label: "Hàng ngang so sánh" },
+      { id: "featured-ribbon", label: "Bảng giá ruy-băng nổi bật" },
     ],
   },
   testimonials: {
@@ -147,6 +151,7 @@ export const BLOCK_CATALOG: Record<
     variants: [
       { id: "two-col-quotes", label: "2 cột trích dẫn" },
       { id: "compact-stars-grid", label: "Thẻ xác thực gọn" },
+      { id: "metric-cards", label: "Thẻ chỉ số & đánh giá" },
     ],
   },
   faq: {
@@ -163,6 +168,7 @@ export const BLOCK_CATALOG: Record<
     variants: [
       { id: "lead-form-centered", label: "Form căn giữa" },
       { id: "lead-form-split", label: "2 cột cam kết + Form" },
+      { id: "urgency-banner", label: "Banner ưu đãi tương phản" },
     ],
   },
   footer: {

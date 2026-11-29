@@ -481,7 +481,7 @@ export default function StudioPage() {
     showToast(`Đã đổi sang màu ${theme.name.split(" (")[0]}`);
   };
 
-  const handleAiPatchBlock = async (blockId: string, prompt: string) => {
+  const handleAiPatchBlock = async (blockId: string, prompt: string, quickAction?: string) => {
     setPatchingBlockId(blockId);
     try {
       const res = await fetch("/api/generate", {
@@ -490,6 +490,7 @@ export default function StudioPage() {
         body: JSON.stringify({
           mode: "patch_block",
           prompt,
+          ...(quickAction ? { quickAction } : {}),
           blockDoc,
           targetBlockId: blockId,
           industry,
