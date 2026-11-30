@@ -1,4 +1,5 @@
-import type { SessionUser } from "./auth";
+import { NextResponse } from "next/server";
+import { getCurrentUser, type SessionUser } from "./auth";
 import { getUserById } from "./store/users";
 
 function isEmailInAdminList(email: string): boolean {
@@ -29,4 +30,21 @@ export async function resolveIsAdminUser(user: SessionUser | null): Promise<bool
   const dbUser = await getUserById(user.id).catch(() => null);
   if (dbUser) return dbUser.role === "admin";
   return user.role === "admin";
+}
+
+/**
+ * Guard dùng chung cho mọi route `/api/admin/*`: trả 401 nếu chưa đăng nhập, 403 nếu không phải admin.
+ */
+export async function requireAdmin(): Promise<
+  | { ok: true; user: SessionUser }
+  | { ok: false; response: NextResponse }
+> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, response: NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 }) };
+  }
+  if (!(await resolveIsAdminUser(user))) {
+    return { ok: false, response: NextResponse.json({ error: "Bạn không có quyền thực hiện thao tác quản trị." }, { status: 403 }) };
+  }
+  return { ok: true, user };
 }
