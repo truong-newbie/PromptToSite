@@ -48,6 +48,12 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
   const [demoMode] = useState<boolean>(initialDemoMode);
   const [googleEnabled] = useState<boolean>(initialGoogleEnabled);
 
+  const rawNext = searchParams.get("next")?.trim() || "";
+  const safeNext =
+    rawNext && rawNext.length <= 300 && rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.includes("\\")
+      ? rawNext
+      : null;
+
   useEffect(() => {
     const errCode = searchParams.get("error");
     if (errCode && OAUTH_ERRORS[errCode]) {
@@ -71,7 +77,7 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
         setLoading(false);
         return;
       }
-      router.push(data.defaultProjectId ? `/?project=${data.defaultProjectId}` : "/");
+      router.push(safeNext || (data.defaultProjectId ? `/?project=${data.defaultProjectId}` : "/"));
       router.refresh();
     } catch {
       setError("Không thể kết nối máy chủ.");
@@ -120,7 +126,7 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
         setLoading(false);
         return;
       }
-      router.push(data.defaultProjectId ? `/?project=${data.defaultProjectId}` : "/");
+      router.push(safeNext || (data.defaultProjectId ? `/?project=${data.defaultProjectId}` : "/"));
       router.refresh();
     } catch {
       setError("Không thể kết nối máy chủ.");
@@ -168,7 +174,7 @@ function LoginFormContent({ initialDemoMode, initialGoogleEnabled }: LoginClient
 
         {googleEnabled && (
           <a
-            href="/api/auth/google"
+            href={safeNext ? `/api/auth/google?next=${encodeURIComponent(safeNext)}` : "/api/auth/google"}
             className="w-full min-h-[44px] py-2.5 px-4 rounded-xl border bg-white hover:bg-slate-50 text-slate-700 border-slate-200 text-xs font-semibold transition flex items-center justify-center gap-2.5 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">

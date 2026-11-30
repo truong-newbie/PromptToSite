@@ -3,6 +3,8 @@ import {
   OAUTH_STATE_COOKIE,
   createSessionForUser,
   isGoogleOAuthConfigured,
+  resolveGoogleAuthOrigin,
+  sanitizeNextPath,
   setSessionCookie,
 } from "@/lib/auth";
 import { upsertGoogleUser } from "@/lib/store";
@@ -10,7 +12,7 @@ import { upsertGoogleUser } from "@/lib/store";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const origin = (process.env.NEXT_PUBLIC_APP_URL?.trim() || new URL(req.url).origin).replace(/\/$/, "");
+  const origin = resolveGoogleAuthOrigin(req);
   if (!isGoogleOAuthConfigured()) {
     return NextResponse.redirect(`${origin}/login?error=google_not_configured`);
   }
@@ -25,7 +27,7 @@ export async function GET(req: NextRequest) {
   }
 
   const rawCookie = req.cookies.get(OAUTH_STATE_COOKIE)?.value;
-  let saved: { state?: string; codeVerifier?: string } = {};
+  let saved: { state?: string; codeVerifier?: string; nextPath?: string | null } = {};
   try {
     if (rawCookie) saved = JSON.parse(rawCookie);
   } catch {
@@ -69,7 +71,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(`${origin}/login?error=google_userinfo_failed`);
     }
     const profile = await userRes.json();
-    if (!profile.sub || !profile.email) {
+    if (!profile.sub || !profile.email || profile.email_verified === false) {
       return NextResponse.redirect(`${origin}/login?error=google_no_email`);
     }
 
@@ -81,7 +83,10 @@ export async function GET(req: NextRequest) {
     });
     const { token, defaultProjectId } = await createSessionForUser(user, false);
 
-    const res = NextResponse.redirect(`${origin}/?project=${encodeURIComponent(defaultProjectId)}`);
+    const safeNext = sanitizeNextPath(saved.nextPath);
+    const destination = safeNext ? `${origin}${safeNext}` : `${origin}/?project=${encodeURIComponent(defaultProjectId)}`;
+
+    const res = NextResponse.redirect(destination);
     res.cookies.set(OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
     setSessionCookie(res, token);
     return res;

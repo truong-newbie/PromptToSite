@@ -131,3 +131,27 @@ export async function loginAndCreateDefaultProject(
   const user = await getOrCreateUser(email, fullName);
   return createSessionForUser(user, isDemo);
 }
+
+/** Chỉ cho phép đường dẫn nội bộ dạng `/...` (chặn open-redirect `//evil.com`, `https://...`, `\`). */
+export function sanitizeNextPath(raw?: string | null): string | null {
+  const s = (raw || "").trim();
+  if (!s || s.length > 300) return null;
+  if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\")) return null;
+  return s;
+}
+
+/** Xác định origin chuẩn cho Google OAuth callback (ưu tiên localhost khi chạy cục bộ). */
+export function resolveGoogleAuthOrigin(req: Request): string {
+  const reqOrigin = new URL(req.url).origin.replace(/\/$/, "");
+  const fwdHost = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").trim();
+  const isLocalReq =
+    /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(reqOrigin) ||
+    /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(fwdHost);
+  if (isLocalReq) {
+    return fwdHost ? `http://${fwdHost}` : reqOrigin;
+  }
+  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
+  if (envUrl) return envUrl;
+  const fwdProto = req.headers.get("x-forwarded-proto") || "https";
+  return fwdHost ? `${fwdProto}://${fwdHost}` : reqOrigin;
+}
