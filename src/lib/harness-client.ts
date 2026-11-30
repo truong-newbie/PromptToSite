@@ -182,6 +182,7 @@ export async function renderHtmlViaHarness(
   blockDoc: BlockDocumentV2,
   options: {
     editMode?: boolean;
+    readOnly?: boolean;
     leadEndpoint?: string;
     privacyUrl?: string;
     hidePlatformBadge?: boolean;

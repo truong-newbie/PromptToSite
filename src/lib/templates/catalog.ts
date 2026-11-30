@@ -213,12 +213,21 @@ export function buildTemplatePayload(item: IndustryTemplateItem) {
   return { config, blockDocument };
 }
 
+const READONLY_GUARD_STYLE =
+  "<style>.p2s-block-ai-btn,.edit-mode-badge,.edit-image-btn{display:none!important}body.p2s-in-studio [data-p2s-block]:hover,body.p2s-in-studio [data-p2s-block].p2s-block-selected{outline:none!important;box-shadow:none!important}</style>";
+
 export async function renderTemplateHtml(item: IndustryTemplateItem): Promise<string> {
   const cached = templateHtmlCache.get(item.slug);
   if (cached) return cached;
   if (!isHarnessEnabled()) return "";
   const { blockDocument } = buildTemplatePayload(item);
-  const html = await renderHtmlViaHarness("system", blockDocument, { disablePixels: true });
+  const rawHtml = await renderHtmlViaHarness("system", blockDocument, {
+    disablePixels: true,
+    readOnly: true,
+  });
+  const html = rawHtml.includes("</head>")
+    ? rawHtml.replace("</head>", `${READONLY_GUARD_STYLE}</head>`)
+    : `${READONLY_GUARD_STYLE}${rawHtml}`;
   templateHtmlCache.set(item.slug, html);
   return html;
 }

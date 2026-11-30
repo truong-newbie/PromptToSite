@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowRight, Eye, Loader2, Monitor, Smartphone, Sparkles, X } from "lucide-react";
 
 export interface ShowcaseTemplateCard {
   slug: string;
@@ -25,6 +25,7 @@ export function TemplateGalleryClient({ templates }: Props) {
   const router = useRouter();
   const [category, setCategory] = useState<string>("Tất cả");
   const [previewItem, setPreviewItem] = useState<ShowcaseTemplateCard | null>(null);
+  const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [cloningSlug, setCloningSlug] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -96,7 +97,7 @@ export function TemplateGalleryClient({ templates }: Props) {
             Chọn mẫu sẵn — sửa chữ &amp; xuất bản trong 30 giây
           </h2>
           <p className="text-sm sm:text-base text-slate-600">
-            6 bộ bố cục đã tối ưu sẵn kịch bản chốt đơn AIDA, bảng giá, đánh giá và form thu lead cho từng lĩnh vực.
+            {templates.length} bộ bố cục đã tối ưu sẵn kịch bản chốt đơn AIDA, bảng giá, đánh giá và form thu lead cho từng lĩnh vực.
           </p>
         </div>
 
@@ -160,7 +161,10 @@ export function TemplateGalleryClient({ templates }: Props) {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setPreviewItem(t)}
+                    onClick={() => {
+                      setPreviewDevice("desktop");
+                      setPreviewItem(t);
+                    }}
                     className="btn-ghost flex-1 min-h-[40px] px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -200,17 +204,43 @@ export function TemplateGalleryClient({ templates }: Props) {
             className="w-full max-w-5xl h-[88vh] bg-white rounded-3xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
-              <div className="min-w-0">
-                <p className="text-sm font-extrabold text-slate-900 truncate">{previewItem.title}</p>
-                <p className="text-[11px] text-slate-500 truncate">{previewItem.tagline}</p>
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 bg-slate-50 flex-shrink-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">{previewItem.title}</p>
+                <p className="hidden sm:block text-[11px] text-slate-500 truncate">{previewItem.tagline}</p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
+                <div
+                  className="hidden sm:inline-flex items-center bg-white p-0.5 rounded-xl border border-slate-200"
+                  role="group"
+                  aria-label="Kích thước xem trước mẫu"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDevice("desktop")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      previewDevice === "desktop" ? "bg-blue-600 text-white" : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>Máy tính</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDevice("mobile")}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      previewDevice === "mobile" ? "bg-blue-600 text-white" : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Điện thoại</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   disabled={cloningSlug !== null}
                   onClick={() => void handleUseTemplate(previewItem.slug)}
-                  className="btn-primary min-h-[38px] px-4 py-1.5 text-xs font-extrabold"
+                  className="btn-primary min-h-[38px] px-3.5 sm:px-4 py-1.5 text-xs font-extrabold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {cloningSlug === previewItem.slug ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -225,18 +255,41 @@ export function TemplateGalleryClient({ templates }: Props) {
                   type="button"
                   onClick={() => setPreviewItem(null)}
                   aria-label="Đóng xem trước"
-                  className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center"
+                  className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <iframe
-              title={previewItem.title}
-              srcDoc={previewItem.previewHtml}
-              sandbox="allow-scripts"
-              className="flex-1 w-full bg-white"
-            />
+            <div className={`flex-1 min-h-0 flex justify-center ${previewDevice === "mobile" ? "bg-slate-100 canvas-dots p-3 sm:p-5 overflow-hidden" : "bg-white"}`}>
+              {previewItem.previewHtml ? (
+                <iframe
+                  title={previewItem.title}
+                  srcDoc={previewItem.previewHtml}
+                  sandbox="allow-scripts allow-forms"
+                  className={`h-full bg-white border-0 transition-all duration-300 ${
+                    previewDevice === "mobile"
+                      ? "w-full max-w-[390px] rounded-2xl shadow-xl ring-1 ring-slate-300/80"
+                      : "w-full"
+                  }`}
+                />
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3 bg-slate-50">
+                  <p className="text-sm font-bold text-slate-800">Không tải được bản xem trước trực tiếp lúc này.</p>
+                  <p className="text-xs text-slate-500 max-w-md">
+                    Bạn có thể bấm “Dùng mẫu này” để tạo dự án và xem đầy đủ giao diện trực tiếp bên trong Web Studio.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={cloningSlug !== null}
+                    onClick={() => void handleUseTemplate(previewItem.slug)}
+                    className="btn-primary px-4 py-2 text-xs font-extrabold"
+                  >
+                    Dùng mẫu này ngay
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
