@@ -108,9 +108,10 @@ export async function getUserSubscription(userId: string): Promise<StoredSubscri
   });
 }
 
-export async function updateUserPlan(userId: string, planTier: PlanTier): Promise<StoredSubscription> {
+export async function updateUserPlan(userId: string, planTier: PlanTier, months = 1): Promise<StoredSubscription> {
   const limits = PLAN_LIMITS[planTier] || PLAN_LIMITS.free;
-  const periodEnd = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  const safeMonths = Math.min(24, Math.max(1, Math.round(Number(months) || 1)));
+  const periodEnd = new Date(Date.now() + safeMonths * 30 * 24 * 3600 * 1000).toISOString();
   const prisma = getPrisma();
   if (prisma) {
     const sub = await prisma.subscription.upsert({
@@ -171,6 +172,47 @@ export async function updateUserPlan(userId: string, planTier: PlanTier): Promis
     }
     await writeJson(SUBSCRIPTIONS_FILE, subs);
     return sub!;
+  });
+}
+
+export async function resetUserAiUsage(userId: string): Promise<StoredSubscription> {
+  const current = await getUserSubscription(userId);
+  const effective = resolveEffectivePlanTier(current);
+  const maxAi = PLAN_LIMITS[effective]?.maxAiPerMonth ?? PLAN_LIMITS.free.maxAiPerMonth;
+  const prisma = getPrisma();
+  if (prisma) {
+    const sub = await prisma.subscription.update({
+      where: { userId },
+      data: {
+        aiUsedThisMonth: 0,
+        aiCreditsRemaining: maxAi,
+      },
+    });
+    return {
+      id: sub.id,
+      userId: sub.userId,
+      planTier: (sub.planTier as PlanTier) || "free",
+      aiCreditsRemaining: sub.aiCreditsRemaining,
+      aiUsedThisMonth: sub.aiUsedThisMonth,
+      leadsThisMonth: sub.leadsThisMonth,
+      maxActiveDomains: sub.maxActiveDomains,
+      currentPeriodEnd: sub.currentPeriodEnd?.toISOString(),
+      status: (sub.status as StoredSubscription["status"]) || "active",
+      updatedAt: sub.updatedAt.toISOString(),
+      usagePeriodStart: sub.usagePeriodStart.toISOString(),
+    };
+  }
+  return serialize(async () => {
+    const subs = await loadList<StoredSubscription>("subscriptions", SUBSCRIPTIONS_FILE);
+    const sub = subs.find((s) => s.userId === userId);
+    if (sub) {
+      sub.aiUsedThisMonth = 0;
+      sub.aiCreditsRemaining = maxAi;
+      sub.updatedAt = new Date().toISOString();
+      await writeJson(SUBSCRIPTIONS_FILE, subs);
+      return sub;
+    }
+    return { ...current, aiUsedThisMonth: 0, aiCreditsRemaining: maxAi };
   });
 }
 

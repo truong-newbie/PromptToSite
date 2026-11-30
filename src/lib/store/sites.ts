@@ -77,15 +77,44 @@ export async function isSlugTakenByAnotherProject(slug: string, projectId?: stri
   return Boolean(existingMem && existingMem.projectId && existingMem.projectId !== projectId);
 }
 
-export async function deletePublished(slug: string, projectId?: string): Promise<void> {
-  mem.published.delete(slug);
-  await fs.unlink(path.join(SITES_DIR, `${slug}.json`)).catch(() => {});
+export async function deletePublished(slug: string, projectId?: string): Promise<boolean> {
+  if (!isValidPublishSlug(slug)) return false;
+  const existedInMem = mem.published.delete(slug);
+  let existedOnDisk = false;
+  try {
+    await fs.unlink(path.join(SITES_DIR, `${slug}.json`));
+    existedOnDisk = true;
+  } catch {}
+
   const prisma = getPrisma();
   if (prisma) {
-    await prisma.publishedSite.deleteMany({
+    const existing = await prisma.publishedSite.findUnique({
+      where: { slug },
+      select: { projectId: true },
+    });
+    const deleted = await prisma.publishedSite.deleteMany({
       where: { slug, ...(projectId ? { projectId } : {}) },
     });
+    const targetProjectId = projectId || existing?.projectId || undefined;
+    await prisma.project.updateMany({
+      where: {
+        OR: [{ subdomain: slug }, ...(targetProjectId ? [{ id: targetProjectId }] : [])],
+      },
+      data: { isPublished: false, publishedHtmlUrl: null },
+    });
+    return deleted.count > 0 || existedInMem || existedOnDisk;
   }
+
+  const projects = await loadList<StoredProject>("projects", PROJECTS_FILE);
+  let dirty = false;
+  for (const p of projects) {
+    if (p.publishedSlug === slug && (!projectId || p.id === projectId)) {
+      delete p.publishedSlug;
+      dirty = true;
+    }
+  }
+  if (dirty) await writeJson(PROJECTS_FILE, projects);
+  return existedInMem || existedOnDisk || dirty;
 }
 
 export async function getPublished(slug: string): Promise<PublishedSite | null> {
