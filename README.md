@@ -1,114 +1,166 @@
-# PROMPTTOSITE - BẢN THỰC THI TOÀN DIỆN MVP (Minimum Viable Product)
-## Nền Tảng AI Tạo & Xuất Bản Landing Page Bán Hàng Tự Động Trong 30 Giây
+<div align="center">
 
-* **Dự án tham dự cuộc thi:** HaUI - STARTUP MINDSET 2026
-* **Tác giả / Founder:** Đỗ Đăng Trường
-* **Techstack lõi:** Next.js 14 App Router, TypeScript, Tailwind CSS, MCP (Model Context Protocol) 2024-11-05, Telegram Bot API, Canvas Confetti, JSZip, Docker Sandbox Compose.
+# PromptToSite
 
----
+**Nền tảng AI tạo Landing Page bán hàng chuẩn chuyển đổi, tích hợp CRM thu Lead, Thanh toán PayOS VietQR và Tên miền riêng trong 30 giây.**
 
-## 1. Các Tính Năng Đã Hoàn Thiện Trong Bản MVP
+[![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Prisma](https://img.shields.io/badge/Prisma-PostgreSQL-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io/)
+[![Core Engine](https://img.shields.io/badge/Core_Engine-Private_Go_Harness-00ADD8?style=flat-square&logo=go&logoColor=white)](#kiến-trúc-hệ-thống)
 
-### 1.1. Giao Diện Web Studio 2 Cột Chuyên Nghiệp
-* **Cột trái (Chat Studio & Quản trị):**
-  * **Trợ lý AI:** Nhận diện ngôn ngữ tự nhiên, gợi ý sẵn 4 prompt mẫu nhanh cho 4 ngành lớn (Thẩm mỹ & Spa, Cà phê Mộc, Khóa học Kỹ năng AI, Thời trang Nữ Chic).
-  * **Quản lý Khách hàng (CRM Mini):** Bắt lead thời gian thực, tìm kiếm/lọc khách hàng nhanh theo Tên, SĐT, Nhu cầu; **Nút xuất Excel/CSV chuẩn Tiếng Việt UTF-8 BOM** chỉ với 1 click.
-  * **Cài đặt & MCP:** Tích hợp mô hình AI BYOK (Gemini 2.0 Flash, OpenAI GPT-4o-mini, Smart Offline Engine), cấu hình Telegram Bot Token & Chat ID, thông tin cổng MCP Server Endpoint.
-* **Cột phải (Live Preview Canvas):**
-  * Giả lập thanh URL trình duyệt có biểu tượng bảo mật SSL.
-  * Chuyển đổi 3 chế độ xem responsive: **Desktop (100%)**, **Tablet (768px)**, **Mobile (390px)**.
-  * Hiệu ứng pháo hoa Confetti chúc mừng khi sinh trang hoặc chốt lead thành công.
+[Giao diện Studio](#giao-diện-hệ-thống) • [Tính năng nổi bật](#tính-năng-nổi-bật) • [Kiến trúc hệ thống](#kiến-trúc-hệ-thống) • [Cài đặt cục bộ](#cài-đặt-cục-bộ) • [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
 
-### 1.2. Công Cụ Sửa Trực Quan "Click-to-Edit" & Bảng Chọn 6 Màu Sắc (Theme Palette Switcher)
-* **Sửa Nhanh Trực Tiếp (Click-to-Edit):**
-  * Bấm nút **"Sửa Nhanh"** ở góc phải thanh URL: toàn bộ các đoạn văn bản (Tiêu đề, Mô tả, Ưu đãi, Bảng giá, Hotline, Tên thương hiệu) chuyển sang viền nét đứt xanh và cho phép người dùng click vào gõ sửa văn bản trực tiếp.
-  * Đồng bộ qua `postMessage`: mỗi chỉnh sửa được ghi ngược vào cấu hình trang (không lưu cả DOM), nên file ZIP và bản xuất bản luôn mang đúng nội dung đã sửa và iframe không bị tải lại.
-* **Theme Palette Switcher:**
-  * Bộ 6 bảng màu: **Xanh Hoàng Gia (SaaS)**, **Ngọc Lam (Spa/Y tế)**, **Xám Đen (Minimalist/Tech)**, **Xanh Rừng (Eco/F&B)**, **Hồng Rượu Vang (Thời trang/Mỹ phẩm)**, **Nâu Ấm (Cà phê/Thủ công)**.
-  * Đổi màu toàn trang web ngay lập tức thông qua CSS variables mà không bị giật lag hay reload trang.
-
-### 1.3. Multi-LLM Engine Hỗ Trợ BYOK & Fallback Không Lỗi
-* Hỗ trợ gọi trực tiếp **Google Gemini 2.0 Flash** hoặc **OpenAI GPT-4o-mini** với System Prompt chuyên sâu về CRO (Tối ưu Tỷ lệ Chuyển đổi) và công thức AIDA.
-* **Semantic Extraction Fallback:** Khi chạy offline hoặc không có API Key, hệ thống tự động nhận diện thực thể thông minh (Thương hiệu, Ngành nghề, Mức giảm giá %, Số hotline) để sinh trang trong 100ms mà không bao giờ gặp lỗi gián đoạn bài thuyết trình.
-
-### 1.4. Chuẩn Kết Nối Model Context Protocol (MCP) Chuẩn Anthropic
-* Cung cấp endpoint chuẩn JSON-RPC 2.0 tại `/api/mcp` (hỗ trợ cả GET và POST).
-* Công cụ (MCP Tools) hoạt động trên dữ liệu thật dùng chung với Web Studio:
-  * `generate_landing_page`: tạo trang theo prompt và đặt làm trang đang soạn (Studio tự cập nhật sau vài giây).
-  * `update_landing_page_block`: sửa tiêu đề, ưu đãi, hotline, màu sắc... của trang đang soạn.
-  * `publish_landing_page`: xuất bản và trả về đường dẫn `/s/{slug}`.
-  * `get_crm_leads`: đọc danh sách khách từ CRM.
-* Kèm file cấu hình mẫu `mcp_config.json` (dùng `mcp-remote` để nối Claude Desktop) và kiến trúc `docker-compose.sandbox.yml` mô phỏng môi trường Sandbox On-Demand cô lập cho từng khách hàng.
-
-### 1.5. CRM Lưu Trữ Bền Vững & Xuất File Excel / CSV
-* Dữ liệu khách hàng được ghi bền vững vào file `data/leads.json` (kèm in-memory fallback an toàn).
-* Cho phép tải toàn bộ danh sách khách hàng thành file `.csv` có mã hóa UTF-8 BOM, mở trực tiếp bằng Microsoft Excel không bị lỗi font Tiếng Việt.
+</div>
 
 ---
 
-### 1.6. Xuất Bản Thật
-* Nút **Xuất bản** dựng trang tĩnh, lưu vào `data/sites/` và phục vụ tại `/s/{slug}`; có mã QR và nút sao chép liên kết.
-* Form của trang đã xuất bản gửi lead về `/api/leads?site={slug}`: lưu CRM và báo về Telegram đã cấu hình lúc xuất bản. Studio tự hiện thông báo khi có lead mới từ thiết bị khác.
-* Địa chỉ `localhost` chỉ mở được trên máy chạy Studio; cần triển khai lên máy chủ để quét QR bằng điện thoại.
+## Giao diện hệ thống
 
-### 1.7. Hạ Tầng Sản Phẩm Thực Tế (Đã Nâng Cấp Sau MVP)
-* **Lưu trữ đa tầng (Prisma PostgreSQL + JSON Fallback):** Hỗ trợ đầy đủ lược đồ PostgreSQL (`prisma/schema.prisma`) cho `User`, `Project`, `ProjectVersion`, `PublishedSite`, `Lead`, `Integration`, `ApiToken`, `AnalyticsEvent`, `ModerationFlag`, `Subscription`, `BillingOrder`, kèm kịch bản nhập dữ liệu `scripts/import-json.ts`.
-* **Đăng nhập & Đa người dùng (`/login`):** Hỗ trợ Google, Email và chế độ **Demo Mode 1-Click** cho Ban Giám Khảo.
-* **Bảo mật MCP & Telegram:** API Token chuẩn `p2s_...` băm SHA-256 (60 req/phút), mã hóa AES-256-GCM cho Bot Token phía máy chủ và Content-Security-Policy (CSP) cho trang `/s/[slug]`.
+### 1. Trang Showcase & Thư viện mẫu theo ngành Việt Nam (`/showcase`)
 
-## 2. Hướng Dẫn Chạy Cục Bộ & Triển Khai Lên Internet (Vercel / Railway)
+![PromptToSite Showcase](docs/images/showcase.png)
 
-### Bước 1: Mở terminal tại thư mục `mvp`
+<details open>
+<summary><b>Thư viện 6 mẫu ngành chuẩn chuyển đổi (<code>/showcase#templates</code>)</b></summary>
+<br />
+
+![Thư viện mẫu Landing Page](docs/images/templates.png)
+
+</details>
+
+### 2. Web AI Studio & Live Preview đa thiết bị (`/`)
+
+Giao diện thiết kế trực quan chia đôi: **Trợ lý AI & Trình hướng dẫn 3 bước** bên trái, kết hợp **Khung xem trước Desktop / Tablet / Mobile** (chuyển đổi giao diện trình duyệt Windows / macOS), bảng màu, font tiếng Việt, điểm **CRO Audit** và **Sửa nhanh** trực tiếp bên phải.
+
+![PromptToSite AI Studio](docs/images/studio.png)
+
+### 3. Bảng giá & Thanh toán PayOS VietQR tự động (`/pricing`)
+
+![Bảng giá dịch vụ PromptToSite](docs/images/pricing.png)
+
+---
+
+## Tính năng nổi bật
+
+- **AI Builder & Trình hướng dẫn 3 bước:** Tạo Landing Page từ mô tả tự nhiên, wizard 3 bước theo ngành mục tiêu, hoặc khởi tạo nhanh từ 6 bộ mẫu ngành (`Spa / Làm đẹp`, `Nha khoa / Y tế`, `Khóa học / EdTech`, `Bất động sản`, `Cà phê / F&B`, `Dịch vụ / B2B`).
+- **Sửa nhanh & Tinh chỉnh trực tiếp:** Click chỉnh sửa trực tiếp câu chữ/hình ảnh ngay trên trang, đổi bảng màu, font chữ tiếng Việt, sắp xếp lại bố cục block, chấm điểm **CRO Audit** và khôi phục **Lịch sử phiên bản** (`ProjectVersion`).
+- **Thu Lead & Thông báo tức thì:** Form đăng ký trên Landing Page xuất bản (`/s/[slug]`) tự động lưu khách hàng tiềm năng (`Lead`) vào CRM, gửi thông báo về **Telegram Bot** và **Email (Resend)**, kèm thống kê lượt xem/chuyển đổi (`AnalyticsEvent`).
+- **Xuất bản đa kênh & Custom Domain:** Xuất bản tức thì qua `/s/[slug]`, tải gói mã nguồn HTML tĩnh `.zip`, hoặc gắn **tên miền riêng (Custom Domain + SSL)** qua **Vercel Domains API**.
+- **Thanh toán PayOS VietQR & Admin Console:** 4 gói cước (`Free Trial`, `Starter`, `Pro Marketer`, `Agency / Business`) với thanh toán chuyển khoản quét mã **VietQR qua PayOS**, tự động nâng hạn mức qua Webhook, và bảng điều khiển quản trị `/admin` (Tổng quan, Người dùng & Gói, Đơn hàng PayOS, Trang & Kiểm duyệt).
+- **Xác thực & Bảo mật nhiều lớp:** Hỗ trợ **Google OAuth**, **Email/Mật khẩu**, **Magic Link**, và **Chế độ Demo (`DEMO_MODE`)**. Mã hóa khóa API BYOK (Gemini / OpenAI) bằng **AES-256-GCM**, giới hạn tần suất qua **Upstash Redis** (fallback bộ nhớ khi không cấu hình), và giao tiếp Core Engine bằng chữ ký **HMAC-SHA256**.
+- **MCP & AI-Ready Surfaces:** Hỗ trợ giao thức **MCP** (`/api/mcp`) cho agent bên ngoài đồng bộ/tạo trang, cùng các endpoint `/llms.txt`, `/llms-full.txt`, `/sitemap.xml`, `/robots.txt` và bản `.md` cho trình đọc AI.
+
+---
+
+## Kiến trúc hệ thống
+
+Repo này là lớp **Web App & SaaS Control Plane** (Next.js 14 App Router), tách biệt hoàn toàn với lõi **Private Go Harness** (chịu trách nhiệm gọi AI LLM, dựng HTML từ template engine, và làm sạch bảo mật). Hai dịch vụ xác thực lẫn nhau qua chữ ký **HMAC-SHA256**.
+
+```mermaid
+flowchart LR
+    User["Người dùng / Khách truy cập"] --> NextApp["Next.js 14 Web Studio & API<br/>(Auth, CRM, Billing, Domains, MCP)"]
+    NextApp -->|"HMAC-SHA256 Signed HTTP"| Harness["Private Go Harness Core<br/>(AI LLM Engine, Block Renderer, Sanitizer)"]
+    NextApp --> DB[("PostgreSQL<br/>(Prisma ORM)")]
+    NextApp --> PayOS["PayOS VietQR<br/>& Webhook"]
+    NextApp --> Notify["Telegram Bot<br/>& Resend Email"]
+    NextApp --> Domains["Vercel Domains API<br/>& Cloudflare R2"]
+```
+
+---
+
+## Công nghệ sử dụng
+
+| Thành phần | Công nghệ / Thư viện |
+| :--- | :--- |
+| **Framework & UI** | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Lucide Icons |
+| **Cơ sở dữ liệu** | PostgreSQL với Prisma ORM (`@prisma/client` v5) |
+| **Core Engine** | Private Go Harness qua `HARNESS_URL` + `HARNESS_HMAC_SECRET` |
+| **Xác thực** | Google OAuth, Email/Password, Magic Link (Resend), Session ký HMAC (`AUTH_SECRET`) |
+| **Thanh toán** | PayOS VietQR (`PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`) |
+| **Lưu trữ & Tên miền** | Vercel Domains API (Custom Domain HTTPS), Cloudflare R2 (tùy chọn), `jszip` (xuất `.zip`) |
+| **Rate Limit & Bảo mật** | Upstash Redis (tùy chọn), mã hóa BYOK AES-256-GCM (`ENCRYPTION_KEY`) |
+
+---
+
+## Cài đặt cục bộ
+
+### Yêu cầu trước
+
+- **Node.js** `>= 20` và `npm`
+- **PostgreSQL** (Neon / Supabase / local PostgreSQL) hoặc bỏ trống `DATABASE_URL` để chạy fallback JSON cục bộ trong `./data/`
+- Instance của **Private Go Harness** đang chạy (cung cấp `HARNESS_URL` và `HARNESS_HMAC_SECRET`) cho các tác vụ AI tạo/sửa/render trang
+
+### Các bước khởi chạy
+
 ```bash
-cd d:\Thu_muc_C\LandingPage_Builder_Project\mvp
+# 1. Cài đặt dependencies (tự động chạy `prisma generate`)
 npm install
+
+# 2. Tạo file cấu hình môi trường từ mẫu
 cp .env.example .env.local
 ```
 
-### Bước 2: Khởi tạo cơ sở dữ liệu (Tùy chọn nếu dùng PostgreSQL)
-```bash
-npx prisma generate
-npx prisma migrate dev --name init
-# Nhập dữ liệu JSON cũ vào PostgreSQL (nếu cần):
-npx tsx scripts/import-json.ts
-```
+Mở `.env.local` và điền các biến cần thiết theo nhóm trong [`.env.example`](.env.example):
 
-### Bước 3: Khởi động máy chủ Next.js
+| Nhóm biến | Biến chính | Ghi chú |
+| :--- | :--- | :--- |
+| **Database** | `DATABASE_URL` | Chuỗi kết nối PostgreSQL; để trống nếu dùng `./data/*.json` |
+| **Auth & Security** | `AUTH_SECRET`, `ENCRYPTION_KEY`, `ADMIN_EMAILS`, `DEMO_MODE` | `ENCRYPTION_KEY` là 32 byte base64 để mã hóa key BYOK |
+| **Google OAuth** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Tùy chọn để bật nút đăng nhập Google |
+| **Core Harness** | `HARNESS_URL`, `HARNESS_HMAC_SECRET` | Bắt buộc để kết nối Private Go Harness Engine |
+| **Thanh toán PayOS** | `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | Tùy chọn để bật nâng cấp gói bằng VietQR |
+| **Thông báo** | `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Gửi thông báo Lead và Magic Link |
+| **Domain & Storage** | `NEXT_PUBLIC_APP_URL`, `APP_DOMAIN`, `VERCEL_API_TOKEN`, `R2_*` | Hỗ trợ Custom Domain HTTPS và lưu asset lên R2 |
+
+Sau khi cấu hình `.env.local`:
+
 ```bash
+# 3. Đồng bộ schema lên PostgreSQL (nếu dùng DATABASE_URL)
+npx prisma db push
+
+# 4. Chạy server phát triển ở http://localhost:3000
 npm run dev
 ```
-Mở trình duyệt truy cập: **[http://localhost:3000](http://localhost:3000)**
 
-### Bước 4: Triển khai lên Vercel để quét QR trên điện thoại
-1. Đẩy mã nguồn lên GitHub và import kho vào **Vercel** (chọn Root Directory là `mvp`).
-2. Khai báo các biến môi trường trong `.env.example` (`DATABASE_URL`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `DEMO_MODE=false`, `GOOGLE_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `R2_*`, `PAYOS_*`, `UPSTASH_REDIS_REST_*`).
-3. Bấm **Deploy** — mã QR tạo từ nút **Xuất bản** sẽ dùng tên miền HTTPS công khai, quét được ngay bằng 4G trên mọi điện thoại.
+Hoặc build production (ứng dụng cấu hình `output: "standalone"` trong `next.config.mjs`):
 
-### Bước 5: Nâng cấp Kiến trúc v2.0 (Go Native Harness + R2 + Caddy SSL + Full VPS)
-1. **Kho 9 Block v2:** Nguồn template chuẩn tại `shared/blocks/` (đồng bộ sang TypeScript & Go bằng `node shared/blocks/sync.mjs`).
-2. **Chạy Go Native Harness & Caddy trên VPS (tách đôi Vercel + VPS):**
-   ```bash
-   cd deploy
-   cp .env.vps.example ../.env.vps
-   docker compose up -d
-   ```
-   Sau đó khai báo `HARNESS_URL` và `HARNESS_HMAC_SECRET` trên Vercel Studio.
-3. **Chế độ gộp 1 VPS (`--profile full-vps`, tiết kiệm \$20/tháng Vercel Pro khi thương mại hóa):**
-   ```bash
-   cd deploy
-   docker compose --profile full-vps up -d --build
-   ```
-4. **Thanh toán PayOS:** Thiết lập `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` và trỏ webhook PayOS về `https://<domain>/api/billing/webhook`.
+```bash
+npm run build
+```
 
 ---
 
-## 3. Kịch Bản Demo Trực Tiếp Dành Cho Buổi Thuyết Trình (Thời lượng 3 Phút)
+## Cấu trúc mã nguồn
 
-| Thời gian | Hành động trên màn hình | Lời thoại thuyết trình với Ban Giám khảo |
-|---|---|---|
-| **0:00 - 0:30** | Mở Web Studio `http://localhost:3000`. Giới thiệu bố cục 2 màn hình. | *"Kính thưa Ban Giám khảo, đây là PromptToSite. Một tiểu thương hay chủ shop không cần biết lập trình, chỉ cần gõ câu lệnh là có ngay website bán hàng chuẩn CRO."* |
-| **0:30 - 1:00** | Bấm chọn nút prompt mẫu: **"💆 Thẩm Mỹ & Spa Ban Mai"** (hoặc gõ tùy ý). | *"Hệ thống AI xử lý chỉ mất 2 giây, tự động ghép nối các khối Tailwind CSS: Từ banner ưu đãi, lý do chọn, bảng giá dịch vụ cho đến form bắt khách hàng."* |
-| **1:00 - 1:30** | Bấm nút **"Mobile"** trên thanh điều hướng preview, sau đó bấm nút **"Sửa Nhanh"** (Click-to-Edit) và click vào tiêu đề gõ sửa trực tiếp. Click đổi màu sang **Hồng Nữ Tính** hoặc **Tím Công Nghệ**. | *"Khác với các công cụ tạo ảnh giả lập thông thường, đây là website tương tác thực 100%. Chủ shop có thể xem chuẩn mobile và click trực tiếp vào chữ trên màn hình để sửa giá, sửa tiêu đề chỉ trong 1 giây mà không cần vào code."* |
-| **1:30 - 2:15** | Cuộn xuống Form Đăng Ký ở trang xem trước bên phải. Nhập tên *"Nguyễn Văn An"* và SĐT *"0988123456"*, bấm **"GỬI ĐĂNG KÝ NGAY"**. | *"Ngay khi khách hàng bấm gửi, pháo hoa nổ, chuông thông báo reo lên, tin nhắn Telegram được bắn về điện thoại người bán hàng trong 2 giây, và thông tin được lưu vĩnh viễn vào hệ thống CRM."* |
-| **2:15 - 2:45** | Chuyển sang tab **"Khách hàng"**, bấm nút **"Excel"** để tải file CSV. Mở tab **"Cài đặt"** chỉ vào endpoint `/api/mcp`. | *"Chủ doanh nghiệp có thể tải ngay file Excel khách hàng về chốt sale. Hệ thống của chúng tôi tích hợp sẵn chuẩn MCP Server mở để kết nối thẳng vào Claude hoặc ChatGPT của người dùng."* |
-| **2:45 - 3:00** | Bấm nút **"Xuất bản 1-Click"** (hiện QR Code) hoặc **"Tải ZIP"** (tải trọn bộ mã nguồn web). | *"Khách hàng quét mã QR để vào web ngay trên điện thoại, hoặc tải trọn bộ file HTML để lưu trữ mà không lo bị phụ thuộc nền tảng. Đó là lý do PromptToSite là giải pháp thương mại hóa vượt trội!"* |
+```text
+.
+├── docs/images/              # Ảnh chụp giao diện phục vụ tài liệu
+├── prisma/
+│   └── schema.prisma         # Lược đồ PostgreSQL (User, Subscription, Project, Lead, BillingOrder...)
+├── public/                   # Tài nguyên tĩnh (favicon.ico, icon.svg)
+├── scripts/
+│   └── import-json.ts        # Script chuyển dữ liệu JSON cũ lên PostgreSQL
+├── src/
+│   ├── app/                  # Next.js App Router: /, /showcase, /pricing, /login, /projects, /admin, /pay/[token], /s/[slug] & /api/*
+│   ├── components/
+│   │   ├── admin/            # Bảng điều khiển Admin 4 tab
+│   │   ├── auth/             # Giao diện đăng nhập & OAuth/Magic Link
+│   │   ├── pay/              # Trang thanh toán công khai /pay/[token]
+│   │   ├── pricing/          # Bảng giá & modal thanh toán PayOS VietQR
+│   │   ├── showcase/         # Thư viện mẫu & xem trước có bộ lọc danh mục
+│   │   └── studio/           # AI ChatPanel, PreviewStage, BlockOutline, HistoryDrawer, Leads, Settings, Publish
+│   ├── lib/
+│   │   ├── blocks/           # Engine xử lý cấu hình block, v2 patch/migrate & presets mẫu
+│   │   ├── store/            # Lớp truy cập dữ liệu (Prisma & fallback store)
+│   │   ├── harness-client.ts # Client giao tiếp Private Go Harness ký HMAC-SHA256
+│   │   ├── payos.ts          # Tích hợp tạo link/QR & xác thực webhook PayOS
+│   │   ├── vercel-domains.ts # Tích hợp gắn & kiểm tra Custom Domain trên Vercel
+│   │   └── ...               # Auth, crypto (AES-256-GCM), CRO audit, quota, ratelimit, Telegram
+│   └── middleware.ts         # Bảo vệ route, custom domain rewrite & public path allowlist
+├── .env.example              # Mẫu biến môi trường đầy đủ
+├── Dockerfile                # Multi-stage Docker build (node:20-alpine standalone)
+├── next.config.mjs           # Cấu hình Next.js standalone
+└── vercel.json               # Cấu hình deploy trên Vercel
+```
