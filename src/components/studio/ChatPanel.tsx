@@ -73,8 +73,22 @@ export function ChatPanel({ messages, generating, step, onSend, onStop, onOpenTe
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    try {
+      const skipped = localStorage.getItem("p2s_onboarding_skipped");
+      if (!skipped && messages.length <= 1) setShowWizard(true);
+    } catch {}
+  }, [messages.length]);
+
+  const dismissWizard = () => {
+    setShowWizard(false);
+    try {
+      localStorage.setItem("p2s_onboarding_skipped", "1");
+    } catch {}
+  };
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, generating, step, showWizard]);
+  }, [messages, generating, step]);
 
   const handlePickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     setAttachError(null);
@@ -170,9 +184,9 @@ export function ChatPanel({ messages, generating, step, onSend, onStop, onOpenTe
         {showWizard && !generating && (
           <OnboardingWizard
             disabled={generating}
-            onSkip={() => setShowWizard(false)}
+            onSkip={dismissWizard}
             onComplete={(generatedPrompt) => {
-              setShowWizard(false);
+              dismissWizard();
               submit(generatedPrompt);
             }}
           />
