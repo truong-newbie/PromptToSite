@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, BarChart3, Bell, Check, ChevronRight, Copy, CreditCard, ExternalLink, Globe, Info, KeyRound, Loader2, Mail, Plug, Plus, Send, Shield, ShieldAlert, Sparkles, Trash2, Webhook, Zap } from "lucide-react";
 import { ApiTokenItem } from "@/lib/types";
 import type { MarketingConfig } from "@/lib/marketing";
+import { SITE_ORIGIN } from "@/lib/site-origin";
 import { VIETQR_BANKS } from "@/lib/vietqr";
 import { MarketingSettingsSection } from "./MarketingSettingsSection";
 
@@ -49,7 +50,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
 
 export function SettingsPanel({ settings, onChange, projectId, marketing, brandName, publishedSlug, onBackToEditor, onDomainChange, onSaveMarketing }: Props) {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("domain");
-  const [origin, setOrigin] = useState("http://localhost:3000");
+  const [origin, setOrigin] = useState(SITE_ORIGIN);
   const [copied, setCopied] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [savingTg, setSavingTg] = useState(false);
@@ -118,7 +119,9 @@ export function SettingsPanel({ settings, onChange, projectId, marketing, brandN
   const [removingDomain, setRemovingDomain] = useState(false);
 
   useEffect(() => {
-    setOrigin(window.location.origin);
+    const host = window.location.hostname;
+    const isVercelGitPreview = host.includes("-git-") && host.endsWith(".vercel.app");
+    setOrigin(isVercelGitPreview ? SITE_ORIGIN : window.location.origin);
     fetch("/api/tokens")
       .then((r) => r.json())
       .then((d) => d.success && Array.isArray(d.tokens) && setTokens(d.tokens))
