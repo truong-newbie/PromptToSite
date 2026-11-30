@@ -3,14 +3,21 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import confetti from "canvas-confetti";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
+  Copy,
   Crown,
+  ExternalLink,
   Loader2,
+  QrCode,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
+  X,
   Zap,
 } from "lucide-react";
 import { PromptToSiteLogo } from "@/components/Logo";
@@ -26,6 +33,49 @@ interface PlanCard {
   desc: string;
   badge?: string;
   features: string[];
+}
+
+interface VietqrModalOrder {
+  orderCode: number;
+  planTier: PlanTier;
+  planName: string;
+  amount: number;
+  description: string;
+  bin?: string;
+  accountNumber?: string;
+  accountName?: string;
+  qrCode?: string;
+  checkoutUrl: string;
+  paid?: boolean;
+}
+
+const BIN_BANK_NAMES: Record<string, string> = {
+  "970422": "MB Bank",
+  "970416": "ACB",
+  "970418": "BIDV",
+  "970415": "VietinBank",
+  "970448": "OCB",
+  "970452": "KienlongBank",
+  "970436": "Vietcombank",
+  "970407": "Techcombank",
+  "970423": "TPBank",
+  "970432": "VPBank",
+  "970403": "Sacombank",
+  "970426": "MSB",
+  "970441": "VIB",
+  "970405": "Agribank",
+  "970409": "Bac A Bank",
+  "970437": "HDBank",
+};
+
+function buildVietqrImageUrl(order: VietqrModalOrder): string | null {
+  if (!order.bin || !order.accountNumber) return null;
+  const params = new URLSearchParams({
+    amount: String(order.amount),
+    addInfo: order.description,
+  });
+  if (order.accountName) params.set("accountName", order.accountName);
+  return `https://img.vietqr.io/image/${encodeURIComponent(order.bin)}-${encodeURIComponent(order.accountNumber)}-compact2.png?${params.toString()}`;
 }
 
 const PLANS: PlanCard[] = [
@@ -102,30 +152,41 @@ function PricingContent({
   const [loadingTier, setLoadingTier] = useState<PlanTier | null>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [sandboxOrder, setSandboxOrder] = useState<{ orderCode: number; amount: number } | null>(null);
+  const [vietqrOrder, setVietqrOrder] = useState<VietqrModalOrder | null>(null);
+  const [qrImgFailed, setQrImgFailed] = useState(false);
+  const [checkingOrder, setCheckingOrder] = useState(false);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [pollNote, setPollNote] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const loadBilling = useCallback(async () => {
-    if (!initialAuthenticated) return;
-    try {
-      const res = await fetch("/api/billing/orders");
-      if (res.status === 401) {
-        setAuthenticated(false);
-        return;
-      }
-      const d = await res.json();
-      if (typeof d.payosConfigured === "boolean") {
-        setPayosConfigured(d.payosConfigured);
-      }
-      if (d.success) {
-        setAuthenticated(true);
-        setCurrentTier(d.planTier || "free");
-        setOrders(Array.isArray(d.orders) ? d.orders : []);
-      }
-    } catch {}
-  }, [initialAuthenticated]);
+  const loadBilling = useCallback(
+    async (verifyOrderCode?: number) => {
+      if (!initialAuthenticated) return null;
+      try {
+        const qs = verifyOrderCode ? `?orderCode=${encodeURIComponent(String(verifyOrderCode))}` : "";
+        const res = await fetch(`/api/billing/orders${qs}`, { cache: "no-store" });
+        if (res.status === 401) {
+          setAuthenticated(false);
+          return null;
+        }
+        const d = await res.json();
+        if (typeof d.payosConfigured === "boolean") {
+          setPayosConfigured(d.payosConfigured);
+        }
+        if (d.success) {
+          setAuthenticated(true);
+          setCurrentTier(d.planTier || "free");
+          setOrders(Array.isArray(d.orders) ? d.orders : []);
+          return d;
+        }
+      } catch {}
+      return null;
+    },
+    [initialAuthenticated]
+  );
 
   useEffect(() => {
-    loadBilling();
     const status = searchParams.get("status");
     const orderCode = Number(searchParams.get("orderCode"));
     const isSandbox = searchParams.get("sandbox") === "1";
@@ -133,12 +194,82 @@ function PricingContent({
 
     if (isSandbox && orderCode) {
       setSandboxOrder({ orderCode, amount });
-    } else if (status === "PAID" && orderCode) {
-      setNotice({ ok: true, text: `Đơn hàng #${orderCode} đã quay về từ PayOS. Hệ thống đang cập nhật gói của bạn.` });
-    } else if (status === "CANCELLED") {
+      loadBilling();
+      return;
+    }
+
+    if (status === "PAID" && Number.isFinite(orderCode) && orderCode > 0) {
+      // Đối chiếu trực tiếp với PayOS/DB phía server — không tin cậy query string đơn thuần
+      loadBilling(orderCode).then((d) => {
+        if (d?.checkedOrder?.status === "paid") {
+          setNotice({ ok: true, text: `Thanh toán đơn #${orderCode} đã được xác nhận! Gói cước của bạn đã được kích hoạt.` });
+          confetti({ particleCount: 70, spread: 70, origin: { y: 0.5 } });
+        } else {
+          setNotice({ ok: true, text: `Đơn hàng #${orderCode} đang được đối chiếu tự động với PayOS...` });
+        }
+      });
+      return;
+    }
+
+    loadBilling();
+    if (status === "CANCELLED") {
       setNotice({ ok: false, text: "Bạn đã hủy giao dịch thanh toán." });
     }
   }, [loadBilling, searchParams]);
+
+  // Đóng Modal VietQR bằng phím Escape
+  const isVietqrModalOpen = Boolean(vietqrOrder);
+  useEffect(() => {
+    if (!isVietqrModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setVietqrOrder(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isVietqrModalOpen]);
+
+  // Tự động polling tuần tự mỗi 3 giây (tránh chồng chéo request) khi Modal VietQR đang mở chờ thanh toán
+  useEffect(() => {
+    const targetOrderCode = vietqrOrder?.orderCode;
+    const targetPlanTier = vietqrOrder?.planTier;
+    const targetPlanName = vietqrOrder?.planName || "";
+    const isPaid = vietqrOrder?.paid;
+    if (!targetOrderCode || isPaid) return;
+
+    let active = true;
+    let polls = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const scheduleNext = () => {
+      if (!active) return;
+      timer = setTimeout(tick, 3000);
+    };
+
+    const tick = async () => {
+      if (!active) return;
+      if (polls >= 200) {
+        setPollTimedOut(true);
+        return;
+      }
+      polls += 1;
+      const d = await loadBilling(targetOrderCode);
+      if (!active) return;
+      if (d?.checkedOrder?.status === "paid") {
+        if (targetPlanTier) setCurrentTier(targetPlanTier);
+        setVietqrOrder((prev) => (prev && prev.orderCode === targetOrderCode ? { ...prev, paid: true } : prev));
+        setNotice({ ok: true, text: `Thanh toán VietQR đơn #${targetOrderCode} thành công! Gói ${targetPlanName} đã được kích hoạt.` });
+        confetti({ particleCount: 80, spread: 70, origin: { y: 0.5 } });
+        return;
+      }
+      scheduleNext();
+    };
+
+    scheduleNext();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [vietqrOrder?.orderCode, vietqrOrder?.planTier, vietqrOrder?.planName, vietqrOrder?.paid, loadBilling]);
 
   const payosBetaPending = isProduction && !payosConfigured;
 
@@ -157,6 +288,9 @@ function PricingContent({
     }
     setLoadingTier(tier);
     setNotice(null);
+    setQrImgFailed(false);
+    setPollTimedOut(false);
+    setPollNote(null);
     try {
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
@@ -165,13 +299,27 @@ function PricingContent({
       });
       const d = await res.json();
       if (!res.ok || !d.success) {
-        setNotice({ ok: false, text: d.error || "Không tạo được link thanh toán." });
+        setNotice({ ok: false, text: d.error || "Không tạo được giao dịch thanh toán." });
         return;
       }
       if (d.sandboxMode) {
         setSandboxOrder({ orderCode: d.orderCode, amount: d.amount });
       } else if (d.checkoutUrl) {
-        window.location.href = d.checkoutUrl;
+        const matchedPlan = PLANS.find((p) => p.tier === tier);
+        setVietqrOrder({
+          orderCode: d.orderCode,
+          planTier: tier,
+          planName: d.planName || matchedPlan?.name || tier.toUpperCase(),
+          amount: Number(d.amount || 0),
+          description: String(d.description || `P2S ${tier.toUpperCase()} ${d.orderCode}`),
+          bin: d.bin,
+          accountNumber: d.accountNumber,
+          accountName: d.accountName,
+          qrCode: d.qrCode,
+          checkoutUrl: d.checkoutUrl,
+          paid: false,
+        });
+        loadBilling();
       }
     } catch {
       setNotice({ ok: false, text: "Không thể kết nối cổng thanh toán." });
@@ -180,24 +328,54 @@ function PricingContent({
     }
   };
 
+  const handleManualCheck = async () => {
+    if (!vietqrOrder || checkingOrder) return;
+    setCheckingOrder(true);
+    setPollNote(null);
+    try {
+      const d = await loadBilling(vietqrOrder.orderCode);
+      if (d?.checkedOrder?.status === "paid") {
+        setVietqrOrder((prev) => (prev ? { ...prev, paid: true } : null));
+        setNotice({ ok: true, text: `Thanh toán VietQR đơn #${vietqrOrder.orderCode} thành công! Gói ${vietqrOrder.planName} đã được kích hoạt.` });
+        confetti({ particleCount: 80, spread: 70, origin: { y: 0.5 } });
+      } else {
+        setPollNote("Chưa thấy giao dịch vào. Vui lòng đợi vài giây rồi thử lại.");
+      }
+    } finally {
+      setCheckingOrder(false);
+    }
+  };
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField((cur) => (cur === key ? null : cur)), 1800);
+    } catch {}
+  };
+
   const handleSandboxApprove = async () => {
     if (!sandboxOrder) return;
-    const res = await fetch("/api/billing/webhook", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sandboxApprove: true,
-        orderCode: sandboxOrder.orderCode,
-        data: { orderCode: sandboxOrder.orderCode, amount: sandboxOrder.amount },
-      }),
-    });
-    const d = await res.json();
-    if (res.ok && d.success) {
-      setSandboxOrder(null);
-      setNotice({ ok: true, text: `Thanh toán Sandbox #${sandboxOrder.orderCode} thành công! Gói cước đã được kích hoạt.` });
-      await loadBilling();
-    } else {
-      setNotice({ ok: false, text: d.error || "Không xác nhận được thanh toán thử nghiệm." });
+    try {
+      const res = await fetch("/api/billing/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sandboxApprove: true,
+          orderCode: sandboxOrder.orderCode,
+          data: { orderCode: sandboxOrder.orderCode, amount: sandboxOrder.amount },
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
+        setSandboxOrder(null);
+        setNotice({ ok: true, text: `Thanh toán Sandbox #${sandboxOrder.orderCode} thành công! Gói cước đã được kích hoạt.` });
+        await loadBilling();
+      } else {
+        setNotice({ ok: false, text: d.error || "Không xác nhận được thanh toán thử nghiệm." });
+      }
+    } catch {
+      setNotice({ ok: false, text: "Không thể kết nối máy chủ để xác nhận đơn Sandbox." });
     }
   };
 
@@ -215,6 +393,8 @@ function PricingContent({
       { "@type": "Offer", name: "Agency / Business", price: "1299000", priceCurrency: "VND" },
     ],
   };
+
+  const vietqrImageUrl = vietqrOrder ? buildVietqrImageUrl(vietqrOrder) : null;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 overflow-x-hidden">
@@ -251,7 +431,7 @@ function PricingContent({
             Bảng giá dịch vụ PromptToSite
           </h1>
           <p className="text-sm text-slate-600">
-            Thanh toán nhanh qua PayOS VietQR, tự động nâng cấp gói và mở khóa tên miền riêng ngay lập tức.
+            Quét mã VietQR chuyển khoản trực tiếp qua PayOS, hệ thống tự động nâng cấp gói và mở khóa tên miền riêng sau vài giây.
           </p>
           <div className="pt-1">
             <PageActionsBar
@@ -271,7 +451,7 @@ function PricingContent({
                 : "bg-rose-50 border-rose-200 text-rose-700"
             }`}
           >
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            {notice.ok ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
             <span>{notice.text}</span>
           </div>
         )}
@@ -286,18 +466,18 @@ function PricingContent({
               Mã đơn hàng: <strong>#{sandboxOrder.orderCode}</strong> · Số tiền:{" "}
               <strong>{sandboxOrder.amount.toLocaleString("vi-VN")}đ</strong>
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleSandboxApprove}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 Giả lập thanh toán thành công
               </button>
               <button
                 type="button"
                 onClick={() => setSandboxOrder(null)}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-semibold"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 Đóng
               </button>
@@ -370,7 +550,7 @@ function PricingContent({
 
         {authenticated && orders.length > 0 && (
           <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-slate-900">Lịch sử giao dịch gần đây</h3>
               <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Xác thực webhook HMAC-SHA256
@@ -380,20 +560,20 @@ function PricingContent({
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="border-b border-slate-100 text-slate-600">
-                    <th className="py-2">Mã đơn</th>
-                    <th className="py-2">Gói cước</th>
-                    <th className="py-2">Số tiền</th>
-                    <th className="py-2">Trạng thái</th>
+                    <th className="py-2 pr-3">Mã đơn</th>
+                    <th className="py-2 pr-3">Gói cước</th>
+                    <th className="py-2 pr-3">Số tiền</th>
+                    <th className="py-2 pr-3">Trạng thái</th>
                     <th className="py-2">Thời gian</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {orders.map((o) => (
                     <tr key={o.id}>
-                      <td className="py-2.5 font-mono font-bold">#{o.orderCode}</td>
-                      <td className="py-2.5 uppercase font-semibold">{o.planTier}</td>
-                      <td className="py-2.5">{Number(o.amount).toLocaleString("vi-VN")}đ</td>
-                      <td className="py-2.5">
+                      <td className="py-2.5 pr-3 font-mono font-bold">#{o.orderCode}</td>
+                      <td className="py-2.5 pr-3 uppercase font-semibold">{o.planTier}</td>
+                      <td className="py-2.5 pr-3">{Number(o.amount).toLocaleString("vi-VN")}đ</td>
+                      <td className="py-2.5 pr-3">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             o.status === "paid" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
@@ -411,6 +591,200 @@ function PricingContent({
           </div>
         )}
       </main>
+
+      {vietqrOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vietqr-modal-title"
+          onClick={() => setVietqrOrder(null)}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden animate-pop"
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100">
+              <div className="min-w-0">
+                <h2 id="vietqr-modal-title" className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5 min-w-0">
+                  <QrCode className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                  <span className="truncate">Thanh toán gói {vietqrOrder.planName}</span>
+                </h2>
+                <p className="text-[11px] font-mono text-slate-500">Đơn hàng #{vietqrOrder.orderCode}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVietqrOrder(null)}
+                aria-label="Đóng cửa sổ thanh toán VietQR"
+                className="min-w-[44px] min-h-[44px] rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center flex-shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {vietqrOrder.paid ? (
+              <div className="p-6 text-center space-y-4">
+                <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-extrabold text-slate-900">Đã nhận chuyển khoản thành công!</h3>
+                  <p className="text-xs text-slate-600">
+                    Gói <strong>{vietqrOrder.planName}</strong> đã được mở khóa cho tài khoản của bạn.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <Link
+                    href="/"
+                    className="flex-1 btn-primary min-h-[44px] py-2.5 px-4 text-xs font-bold inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Vào Web Studio ngay
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setVietqrOrder(null)}
+                    className="min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+                <div className="flex flex-col items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                  {vietqrImageUrl && !qrImgFailed ? (
+                    <img
+                      src={vietqrImageUrl}
+                      alt={`Mã VietQR thanh toán đơn ${vietqrOrder.orderCode}`}
+                      onError={() => setQrImgFailed(true)}
+                      className="w-52 h-auto rounded-xl bg-white p-2 border border-slate-200 shadow-sm"
+                    />
+                  ) : (
+                    <div className="w-full py-4 px-3 text-center space-y-3">
+                      <p className="text-xs font-semibold text-slate-700">
+                        Mở ứng dụng ngân hàng để chuyển khoản theo thông tin bên dưới hoặc mở trang thanh toán PayOS.
+                      </p>
+                      <a
+                        href={vietqrOrder.checkoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-primary min-h-[44px] px-4 py-2 text-xs inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        <span>Mở trang QR PayOS</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500 text-center">
+                    Quét bằng app Ngân hàng bất kỳ · Giữ nguyên nội dung chuyển khoản
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-xs">
+                  {vietqrOrder.bin && (
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <span className="text-slate-500 flex-shrink-0">Ngân hàng</span>
+                      <span className="font-bold text-slate-900 text-right">{BIN_BANK_NAMES[vietqrOrder.bin] || `BIN ${vietqrOrder.bin}`}</span>
+                    </div>
+                  )}
+                  {vietqrOrder.accountNumber && (
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-1.5">
+                      <span className="text-slate-500 flex-shrink-0">Số tài khoản</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono font-bold text-slate-900 break-all text-right">{vietqrOrder.accountNumber}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy("acc", vietqrOrder.accountNumber!)}
+                          aria-label="Sao chép số tài khoản"
+                          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 inline-flex items-center justify-center flex-shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {copiedField === "acc" ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {vietqrOrder.accountName && (
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <span className="text-slate-500 flex-shrink-0">Chủ tài khoản</span>
+                      <span className="font-bold text-slate-900 text-right">{vietqrOrder.accountName}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-1.5">
+                    <span className="text-slate-500 flex-shrink-0">Số tiền</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-extrabold text-blue-700">{vietqrOrder.amount.toLocaleString("vi-VN")}đ</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy("amt", String(vietqrOrder.amount))}
+                        aria-label="Sao chép số tiền"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 inline-flex items-center justify-center flex-shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        {copiedField === "amt" ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-1.5">
+                    <span className="text-slate-500 flex-shrink-0">Nội dung CK</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono font-bold text-slate-900 break-all text-right">{vietqrOrder.description}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy("desc", vietqrOrder.description)}
+                        aria-label="Sao chép nội dung chuyển khoản"
+                        className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 inline-flex items-center justify-center flex-shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        {copiedField === "desc" ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-blue-50/80 border border-blue-200 px-3.5 py-2 space-y-1 text-xs text-blue-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-semibold">
+                      {!pollTimedOut && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 flex-shrink-0" />}
+                      <span>
+                        {pollTimedOut
+                          ? "Hết thời gian tự động kiểm tra — bấm nút bên cạnh sau khi chuyển khoản"
+                          : "Đang chờ tiền về tự động (3s/lần)..."}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleManualCheck}
+                      disabled={checkingOrder}
+                      className="min-h-[44px] sm:min-h-[36px] px-2.5 inline-flex items-center gap-1 font-bold text-blue-700 hover:text-blue-900 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg flex-shrink-0"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${checkingOrder ? "animate-spin" : ""}`} />
+                      <span>Kiểm tra</span>
+                    </button>
+                  </div>
+                  {pollNote && <p className="text-[11px] text-amber-700 font-medium">{pollNote}</p>}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <a
+                    href={vietqrOrder.checkoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-2"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Mở trang PayOS dự phòng</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setVietqrOrder(null)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

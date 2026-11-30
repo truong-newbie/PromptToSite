@@ -343,34 +343,25 @@ export async function listBillingOrders(userId: string): Promise<StoredBillingOr
 export async function markOrderPaid(orderCode: number): Promise<StoredBillingOrder | null> {
   const prisma = getPrisma();
   if (prisma) {
-    const found = await prisma.billingOrder.findUnique({ where: { orderCode } });
-    if (!found) return null;
-    if (found.status === "paid") {
-      return {
-        id: found.id,
-        orderCode: found.orderCode,
-        userId: found.userId,
-        planTier: found.planTier as PlanTier,
-        amount: found.amount,
-        status: "paid",
-        createdAt: found.createdAt.toISOString(),
-        paidAt: found.paidAt?.toISOString(),
-      };
-    }
-    const updated = await prisma.billingOrder.update({
-      where: { orderCode },
+    // Atomic CAS: chỉ 1 request thắng chuyển từ pending -> paid để tránh cộng/nâng gói trùng
+    const claimed = await prisma.billingOrder.updateMany({
+      where: { orderCode, status: "pending" },
       data: { status: "paid", paidAt: new Date() },
     });
-    await updateUserPlan(updated.userId, updated.planTier as PlanTier);
+    const row = await prisma.billingOrder.findUnique({ where: { orderCode } });
+    if (!row) return null;
+    if (claimed.count === 1) {
+      await updateUserPlan(row.userId, row.planTier as PlanTier);
+    }
     return {
-      id: updated.id,
-      orderCode: updated.orderCode,
-      userId: updated.userId,
-      planTier: updated.planTier as PlanTier,
-      amount: updated.amount,
-      status: "paid",
-      createdAt: updated.createdAt.toISOString(),
-      paidAt: updated.paidAt?.toISOString(),
+      id: row.id,
+      orderCode: row.orderCode,
+      userId: row.userId,
+      planTier: row.planTier as PlanTier,
+      amount: row.amount,
+      status: row.status as StoredBillingOrder["status"],
+      createdAt: row.createdAt.toISOString(),
+      paidAt: row.paidAt?.toISOString(),
     };
   }
   let targetUserId: string | null = null;

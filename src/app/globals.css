@@ -28,10 +28,10 @@ body {
     -webkit-backdrop-filter: blur(14px) saturate(1.5);
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-semibold shadow-glow transition hover:brightness-110 active:scale-[.98] disabled:opacity-50 disabled:shadow-none disabled:active:scale-100;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-semibold shadow-glow transition hover:brightness-110 active:scale-[.98] disabled:opacity-50 disabled:shadow-none disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-slate-700 font-semibold ring-1 ring-slate-200 shadow-sm transition hover:bg-slate-50 hover:ring-slate-300 active:scale-[.98];
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-slate-700 font-semibold ring-1 ring-slate-200 shadow-sm transition hover:bg-slate-50 hover:ring-slate-300 active:scale-[.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500;
   }
   .field {
     @apply w-full rounded-xl bg-white px-3.5 py-2.5 text-sm text-slate-800 ring-1 ring-slate-200 placeholder:text-slate-400 transition focus:outline-none focus:ring-2 focus:ring-blue-500;

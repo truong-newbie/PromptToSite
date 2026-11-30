@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     const link = await createPayosPaymentLink({
       orderCode: order.orderCode,
       amount: plan.priceVnd,
-      description: `P2S ${planTier.toUpperCase()} #${String(order.orderCode).slice(-5)}`,
+      description: `P2S ${planTier.toUpperCase()} ${String(order.orderCode).slice(-5)}`,
       returnUrl,
       cancelUrl,
     });
@@ -38,9 +38,14 @@ export async function POST(req: NextRequest) {
       success: true,
       orderCode: order.orderCode,
       planTier,
-      amount: plan.priceVnd,
+      planName: plan.name,
+      amount: link.amount,
+      description: link.description,
       checkoutUrl: link.checkoutUrl,
       qrCode: link.qrCode,
+      bin: link.bin,
+      accountNumber: link.accountNumber,
+      accountName: link.accountName,
       sandboxMode: link.sandboxMode,
     });
   } catch (err: any) {

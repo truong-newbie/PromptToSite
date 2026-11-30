@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     const data = payload.data as Record<string, any> | undefined;
     const signature = String(payload.signature || "");
 
-    // Bắt buộc kiểm tra chữ ký HMAC-SHA256 từ PayOS
+    // Bắt buộc kiểm tra chữ ký HMAC-SHA256 từ PayOS (fail-closed)
     if (isPayosConfigured() || process.env.PAYOS_CHECKSUM_KEY?.trim()) {
       if (!data || !verifyPayosWebhookSignature(data, signature)) {
         return NextResponse.json({ error: "Invalid PayOS webhook signature" }, { status: 401 });
@@ -24,8 +24,22 @@ export async function POST(req: NextRequest) {
     }
 
     const orderCode = Number(data?.orderCode ?? payload.orderCode);
-    if (!Number.isFinite(orderCode)) {
+    if (!Number.isFinite(orderCode) || orderCode <= 0) {
       return NextResponse.json({ error: "Missing orderCode" }, { status: 400 });
+    }
+
+    // PayOS bắn test-ping (orderCode: 123) khi xác thực Webhook URL trên my.payos.vn -> trả 200 OK không đụng DB
+    if (orderCode === 123 && !payload.sandboxApprove) {
+      return NextResponse.json({ success: true, testPing: true });
+    }
+
+    // Chỉ chấp nhận giao dịch thành công (code === "00") khi chạy PayOS thật
+    if (!payload.sandboxApprove) {
+      const topCode = String(payload.code ?? "");
+      const dataCode = String(data?.code ?? "");
+      if (payload.success === false || topCode !== "00" || dataCode !== "00") {
+        return NextResponse.json({ success: false, ignored: true, reason: "Transaction not successful" });
+      }
     }
 
     const order = await getBillingOrderByCode(orderCode);
@@ -38,8 +52,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, alreadyPaid: true, order });
     }
 
-    const paidAmount = Number(data?.amount ?? order.amount);
-    if (paidAmount < order.amount) {
+    const paidAmount = Number(data?.amount);
+    if (!Number.isFinite(paidAmount) || paidAmount < order.amount) {
       return NextResponse.json({ error: "Insufficient payment amount" }, { status: 400 });
     }
 
