@@ -10,9 +10,20 @@
 [![Prisma](https://img.shields.io/badge/Prisma-PostgreSQL-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io/)
 [![Core Engine](https://img.shields.io/badge/Core_Engine-Private_Go_Harness-00ADD8?style=flat-square&logo=go&logoColor=white)](#kiến-trúc-hệ-thống)
 
-[Giao diện Studio](#giao-diện-hệ-thống) • [Tính năng nổi bật](#tính-năng-nổi-bật) • [Kiến trúc hệ thống](#kiến-trúc-hệ-thống) • [Cài đặt cục bộ](#cài-đặt-cục-bộ) • [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+[Giao diện Studio](#giao-diện-hệ-thống) • [Hướng dẫn sử dụng](docs/HUONG_DAN_SU_DUNG.md) • [Giải mã Kiến trúc](docs/KIEN_TRUC_HE_THONG.md) • [Cài đặt cục bộ](#cài-đặt-cục-bộ) • [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
 
 </div>
+
+---
+
+## Tài liệu chuyên sâu
+
+Nếu bạn muốn tìm hiểu chi tiết cách sử dụng sản phẩm hoặc đi sâu vào cách hệ thống được thiết kế bên dưới, hãy đọc 2 tài liệu chuyên biệt sau:
+
+| Tài liệu | Dành cho ai? | Nội dung chính |
+| :--- | :--- | :--- |
+| **[Hướng dẫn sử dụng từ A–Z](docs/HUONG_DAN_SU_DUNG.md)** | Người dùng cuối, Chủ shop, Marketer, Đội vận hành | Hướng dẫn từng bước từ đăng nhập, `Tạo trang 3 bước`, sửa nhanh trên Studio, gắn Tên miền riêng, kết nối Telegram / Google Sheets / PayOS VietQR đến quản trị `/admin`. |
+| **[Giải mã Kiến trúc & Kỹ thuật](docs/KIEN_TRUC_HE_THONG.md)** | Kỹ sư phần mềm, Ban giám khảo, Cộng tác viên | Giải thích sâu mô hình tách lớp `Next.js ↔ Private Go Harness (HMAC-SHA256)`, cấu trúc `BlockDocumentV2`, bảo mật AES-256-GCM / Edge Session, Multi-Tenant Custom Domain, PayOS Webhook, CRO Engine và MCP Server (9 tools). |
 
 ---
 
@@ -136,7 +147,10 @@ npm run build
 
 ```text
 .
-├── docs/images/              # Ảnh chụp giao diện phục vụ tài liệu
+├── docs/
+│   ├── HUONG_DAN_SU_DUNG.md  # Cẩm nang sử dụng PromptToSite từ A–Z cho người dùng
+│   ├── KIEN_TRUC_HE_THONG.md # Giải mã chi tiết kiến trúc, bảo mật & luồng kỹ thuật
+│   └── images/               # Ảnh chụp giao diện phục vụ tài liệu
 ├── prisma/
 │   └── schema.prisma         # Lược đồ PostgreSQL (User, Subscription, Project, Lead, BillingOrder...)
 ├── public/                   # Tài nguyên tĩnh (favicon.ico, icon.svg)
