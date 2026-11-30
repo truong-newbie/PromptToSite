@@ -56,6 +56,26 @@ export async function sendEmailLeadNotification(
   }
 }
 
+const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|.*\.internal|0\.0\.0\.0|::1)$/i;
+const PRIVATE_IPV4_RE = /^(127\.|10\.|169\.254\.|192\.168\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.)/;
+const PRIVATE_IPV6_RE = /^(fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe80:|::ffff:(127\.|10\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.))/i;
+
+/** Kiểm tra URL Webhook công khai hợp lệ, chặn đích localhost và dải mạng nội bộ (SSRF). */
+export function isSafePublicWebhookUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return Boolean(host && !PRIVATE_HOST_RE.test(host) && !PRIVATE_IPV4_RE.test(host) && !PRIVATE_IPV6_RE.test(host));
+}
+
 export async function dispatchLeadWebhook(
   lead: LeadSubmission,
   webhookUrl: string,
@@ -63,8 +83,8 @@ export async function dispatchLeadWebhook(
   maxRetries = 3
 ): Promise<{ success: boolean; status?: number; error?: string }> {
   const url = webhookUrl.trim();
-  if (!url || !/^https?:\/\//i.test(url)) {
-    return { success: false, error: "URL Webhook không hợp lệ" };
+  if (!isSafePublicWebhookUrl(url)) {
+    return { success: false, error: "URL Webhook không hợp lệ hoặc thuộc mạng nội bộ không được phép" };
   }
 
   const payload = JSON.stringify({

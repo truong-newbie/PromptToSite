@@ -2,23 +2,27 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto";
 import { getProjectById, getProjectIntegration, getProjectIntegrations, getSite, saveProjectIntegration } from "@/lib/store";
-import { dispatchLeadWebhook, sendCustomerAutoReplyEmail, sendEmailLeadNotification, sendMetaCapiLeadEvent } from "@/lib/notifications";
+import { dispatchLeadWebhook, isSafePublicWebhookUrl, sendCustomerAutoReplyEmail, sendEmailLeadNotification, sendMetaCapiLeadEvent } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
+
+async function resolveOwnedProjectId(userId: string, rawProjectId: string): Promise<string | null> {
+  const requested = rawProjectId.trim();
+  if (requested) {
+    const owned = await getProjectById(requested, userId);
+    return owned ? requested : null;
+  }
+  const site = await getSite(undefined, userId);
+  return site?.projectId || "proj_default";
+}
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
-  let projectId = searchParams.get("projectId") || "";
-  if (projectId) {
-    const owned = await getProjectById(projectId, user.id);
-    if (!owned) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
-  } else {
-    const site = await getSite(undefined, user.id);
-    projectId = site?.projectId || "proj_default";
-  }
+  const projectId = await resolveOwnedProjectId(user.id, searchParams.get("projectId") || "");
+  if (!projectId) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
 
   const list = await getProjectIntegrations(projectId);
   const emailInt = list.find((i) => i.type === "email");
@@ -75,14 +79,8 @@ export async function PUT(req: Request) {
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
     const body = await req.json();
-    let projectId = String(body.projectId || "").trim();
-    if (projectId) {
-      const owned = await getProjectById(projectId, user.id);
-      if (!owned) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
-    } else {
-      const site = await getSite(undefined, user.id);
-      projectId = site?.projectId || "proj_default";
-    }
+    const projectId = await resolveOwnedProjectId(user.id, String(body.projectId || ""));
+    if (!projectId) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
 
     const type = body.type as "email" | "auto_reply" | "webhook" | "ads" | "vietqr";
     if (type === "vietqr") {
@@ -111,12 +109,18 @@ export async function PUT(req: Request) {
     }
 
     if (type === "webhook") {
+      const url = String(body.url || "").trim();
+      const isActive = Boolean(body.isActive);
+      if ((url || isActive) && !isSafePublicWebhookUrl(url)) {
+        return NextResponse.json(
+          { error: "URL Webhook không hợp lệ hoặc thuộc mạng nội bộ không được phép" },
+          { status: 400 }
+        );
+      }
       const existing = await getProjectIntegration(projectId, "webhook");
       const prevEnc = String(existing?.config?.encryptedSecret || "");
-      const url = String(body.url || "").trim();
       const rawSecret = typeof body.secret === "string" ? body.secret.trim() : "";
       const encryptedSecret = rawSecret ? encryptSecret(rawSecret) : prevEnc;
-      const isActive = Boolean(body.isActive);
       await saveProjectIntegration(projectId, "webhook", { url, encryptedSecret }, isActive);
       const plain = encryptedSecret ? decryptSecret(encryptedSecret) : "";
       return NextResponse.json({
@@ -160,10 +164,13 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
 
     const body = await req.json();
+    const projectId = await resolveOwnedProjectId(user.id, String(body.projectId || ""));
+    if (!projectId) return NextResponse.json({ error: "Không tìm thấy dự án" }, { status: 404 });
+
     const type = body.type as "email" | "auto_reply" | "webhook" | "ads";
     const sampleLead = {
       id: "lead_test_sample",
-      projectId: body.projectId || "proj_default",
+      projectId,
       projectName: "Dự án thử nghiệm PromptToSite",
       fullName: "Nguyễn Văn An (Khách thử)",
       phone: "0988123456",
@@ -187,12 +194,20 @@ export async function POST(req: Request) {
     }
 
     if (type === "webhook") {
-      const res = await dispatchLeadWebhook(sampleLead, String(body.url || ""), String(body.secret || ""), 1);
+      const existing = await getProjectIntegration(projectId, "webhook");
+      const targetUrl = String(body.url || existing?.config?.url || "").trim();
+      const rawSecret =
+        typeof body.secret === "string" && body.secret.trim()
+          ? body.secret.trim()
+          : existing?.config?.encryptedSecret
+            ? decryptSecret(String(existing.config.encryptedSecret))
+            : "";
+      const res = await dispatchLeadWebhook(sampleLead, targetUrl, rawSecret, 1);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
     if (type === "ads") {
-      const existing = body.projectId ? await getProjectIntegration(String(body.projectId), "ads") : null;
+      const existing = await getProjectIntegration(projectId, "ads");
       const rawToken = typeof body.accessToken === "string" && body.accessToken.trim()
         ? body.accessToken.trim()
         : existing?.config?.encryptedToken
