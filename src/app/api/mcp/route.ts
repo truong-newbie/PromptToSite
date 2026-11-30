@@ -2,25 +2,51 @@ import { NextResponse } from "next/server";
 import {
   INDUSTRY_PRESETS,
   extractV1FromV2,
+  isBlockDocumentV2,
   migrateConfigV1ToV2,
+  normalizeBlockDocument,
   patchSingleBlockProps,
   reorderBlocks,
   TemplateBlockConfig,
 } from "@/lib/blocks/template-engine";
-import { detectIndustry } from "@/lib/industry";
-import { deletePublished, getLeads, getSite, logModerationFlag, resolvePublishSlug, savePublished, setSite, verifyApiToken } from "@/lib/store";
+import {
+  deletePublished,
+  getLeads,
+  getSite,
+  isSlugTakenByAnotherProject,
+  logModerationFlag,
+  refundAiUsage,
+  reserveAiUsage,
+  resolvePublishSlug,
+  savePublished,
+  setSite,
+  verifyApiToken,
+} from "@/lib/store";
 import { IndustryType } from "@/lib/types";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { moderateLandingPage } from "@/lib/moderation";
 import { applyLeadSoftCap, shouldHidePlatformBadge } from "@/lib/quota";
-import { isHarnessEnabled, renderHtmlViaHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
+import { generateViaHarness, isHarnessEnabled, renderHtmlViaHarness, syncWorkspaceToHarness } from "@/lib/harness-client";
 import { isR2Configured, uploadAssetObject } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
 const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = { name: "PromptToSite MCP Server", version: "1.2.0" };
+
+const SUPPORTED_MCP_INDUSTRIES = [
+  "spa",
+  "coffee",
+  "course",
+  "fashion",
+  "dental",
+  "cosmetics",
+  "realestate",
+  "interior",
+  "travel",
+  "general",
+] as const;
 
 const EDITABLE_FIELDS = [
   "brandName", "tagline", "headline", "subheadline", "discountText", "hotline", "primaryColorHex", "accentColorHex",
@@ -36,7 +62,7 @@ const MCP_TOOLS = [
       type: "object",
       properties: {
         prompt: { type: "string", description: "Mô tả sản phẩm, dịch vụ hoặc chiến dịch (VD: 'Landing page spa trị mụn giảm 50%')" },
-        industry: { type: "string", enum: ["spa", "coffee", "course", "fashion", "general"], description: "Ngành nghề (bỏ trống để tự nhận diện)" },
+        industry: { type: "string", enum: [...SUPPORTED_MCP_INDUSTRIES], description: "Ngành nghề (bỏ trống để Go Harness tự nhận diện 10 ngành)" },
         brandName: { type: "string", description: "Tên thương hiệu (tùy chọn)" },
         discount: { type: "string", description: "Nội dung ưu đãi hoặc % giảm giá (tùy chọn)" },
         projectId: { type: "string", description: "Mã dự án cần cập nhật (bỏ trống sẽ lấy dự án gần nhất)" },
@@ -137,28 +163,161 @@ const text = (payload: unknown, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
+async function resolveSiteAndDoc(projectId: string | undefined, userId: string) {
+  const site = await getSite(projectId, userId);
+  const industry = site?.industry ?? "spa";
+  const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
+  const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+  return { site, industry, base, doc };
+}
+
+async function deployMcpProject(params: {
+  projectId: string | undefined;
+  userId: string;
+  origin: string;
+  createNewUrl: boolean;
+}) {
+  const { projectId, userId, origin, createNewUrl } = params;
+  const { site, doc } = await resolveSiteAndDoc(projectId, userId);
+  const targetProjectId = site?.projectId || projectId || "proj_default";
+
+  const mod = await moderateLandingPage(doc);
+  if (!mod.allowed) {
+    await logModerationFlag({
+      projectId: targetProjectId,
+      userId,
+      reason: mod.reason || "Vi phạm tiêu chuẩn nội dung",
+      matched: mod.matched,
+      snapshot: doc as unknown as Record<string, any>,
+    });
+    return text(`Từ chối xuất bản: ${mod.reason}`, true);
+  }
+
+  let resolved: { slug: string; updatedExisting: boolean };
+  try {
+    resolved = resolvePublishSlug(site?.publishedSlug, createNewUrl, doc.marketing?.customSlug);
+  } catch (slugErr: any) {
+    return text(slugErr?.message || "Đường dẫn tùy chỉnh không hợp lệ.", true);
+  }
+  const { slug } = resolved;
+  if (await isSlugTakenByAnotherProject(slug, targetProjectId)) {
+    return text(`Đường dẫn "/s/${slug}" đã được dự án khác sử dụng.`, true);
+  }
+  if ((createNewUrl || doc.marketing?.customSlug) && site?.publishedSlug && site.publishedSlug !== slug) {
+    await deletePublished(site.publishedSlug, site.projectId);
+  }
+  if (!isHarnessEnabled()) {
+    return text("Core Engine (Go Harness) chưa được cấu hình.", true);
+  }
+
+  const hasActiveCustomDomain = Boolean(
+    site?.customDomain && (site.domainStatus === "verified" || site.domainStatus === "active")
+  );
+  const activeCustomDomain = hasActiveCustomDomain ? site!.customDomain! : undefined;
+  const fallbackUrl = `${origin}/s/${slug}`;
+  const primaryUrl = activeCustomDomain ? `https://${activeCustomDomain}` : fallbackUrl;
+  const hidePlatformBadge = await shouldHidePlatformBadge(userId);
+  const html = await renderHtmlViaHarness(userId, doc, {
+    leadEndpoint: `/api/leads?site=${slug}`,
+    privacyUrl: activeCustomDomain ? `/chinh-sach` : `/s/${slug}/chinh-sach`,
+    hidePlatformBadge,
+    canonicalUrl: primaryUrl,
+  });
+
+  let staticUrl: string | undefined;
+  if (isR2Configured()) {
+    const up = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8", {
+      cacheControl: "no-cache, must-revalidate",
+    });
+    staticUrl = up.url;
+  }
+
+  await savePublished({
+    slug,
+    projectId: targetProjectId,
+    userId,
+    html,
+    brandName: doc.theme.brandName,
+    createdAt: new Date().toISOString(),
+  });
+
+  return text({
+    status: "success",
+    slug,
+    url: primaryUrl,
+    ...(activeCustomDomain ? { fallbackUrl } : {}),
+    ...(staticUrl ? { staticUrl } : {}),
+    projectId: targetProjectId,
+  });
+}
+
 async function callTool(name: string, args: Json, origin: string, userId: string) {
   const projectId = typeof args.projectId === "string" && args.projectId.trim() ? args.projectId.trim() : undefined;
 
   switch (name) {
     case "generate_landing_page": {
-      const prompt = String(args.prompt ?? "").slice(0, 1000);
-      const requested = args.industry as IndustryType | undefined;
-      const industry: IndustryType = requested && requested in INDUSTRY_PRESETS ? requested : detectIndustry(prompt);
-      const config: TemplateBlockConfig = JSON.parse(JSON.stringify(INDUSTRY_PRESETS[industry]));
-      if (typeof args.brandName === "string" && args.brandName.trim()) config.brandName = args.brandName.trim().slice(0, 60);
-      if (typeof args.discount === "string" && args.discount.trim()) config.discountText = `Ưu đãi: ${args.discount.trim().slice(0, 120)}`;
+      if (!isHarnessEnabled()) {
+        return text("Core Engine (Go Harness) chưa được cấu hình.", true);
+      }
+      const prompt = String(args.prompt ?? "").trim().slice(0, 4000);
+      if (!prompt) return text("Mô tả prompt không được để trống.", true);
 
-      const site = await setSite(config, industry, "mcp", { projectId, userId, promptHistory: prompt });
-      return text({
-        status: "success",
-        message: `Đã tạo Landing Page cho "${config.brandName}". Web Studio sẽ tự cập nhật.`,
-        brandName: config.brandName,
-        industry,
-        projectId: site.projectId,
-        version: site.version,
-        previewUrl: `${origin}/preview`,
-      });
+      const brandHint = typeof args.brandName === "string" ? args.brandName.trim().slice(0, 60) : "";
+      const discount = typeof args.discount === "string" ? args.discount.trim().slice(0, 120) : "";
+      const rawIndustry = typeof args.industry === "string" ? args.industry.trim().toLowerCase() : "";
+      const requestedIndustry = (SUPPORTED_MCP_INDUSTRIES as readonly string[]).includes(rawIndustry) ? rawIndustry : undefined;
+      const fullPrompt = discount ? `${prompt}. Ưu đãi nổi bật: ${discount}` : prompt;
+
+      let reservedCredit = false;
+      const canUseSystemAi = await reserveAiUsage(userId);
+      const effectiveProvider = canUseSystemAi ? "auto" : "mock";
+      if (canUseSystemAi) reservedCredit = true;
+
+      try {
+        const out = await generateViaHarness(userId, {
+          mode: "full",
+          prompt: fullPrompt,
+          industry: requestedIndustry,
+          provider: effectiveProvider,
+          brandHint: brandHint || undefined,
+        });
+        if (reservedCredit && out.provider === "smart-template-engine") {
+          await refundAiUsage(userId);
+          reservedCredit = false;
+        }
+        if (!isBlockDocumentV2(out.blockDoc)) {
+          if (reservedCredit) await refundAiUsage(userId).catch(() => {});
+          return text("Core Engine không trả về cấu trúc BlockDocumentV2 hợp lệ.", true);
+        }
+
+        const resolvedIndustry = ((out.industry || requestedIndustry || "general") as IndustryType);
+        const base = INDUSTRY_PRESETS[resolvedIndustry] || INDUSTRY_PRESETS.general;
+        const doc = normalizeBlockDocument(out.blockDoc, base, resolvedIndustry);
+        if (brandHint) doc.theme.brandName = brandHint;
+        const config = extractV1FromV2(doc, base);
+
+        const site = await setSite(config, resolvedIndustry, "mcp", {
+          projectId,
+          userId,
+          blockDoc: doc,
+          promptHistory: prompt,
+        });
+        if (site.projectId) void syncWorkspaceToHarness(userId, site.projectId, doc);
+
+        return text({
+          status: "success",
+          message: `Đã tạo Landing Page cho "${config.brandName}". Web Studio sẽ tự cập nhật.`,
+          brandName: config.brandName,
+          industry: resolvedIndustry,
+          provider: out.provider || "smart-template-engine",
+          projectId: site.projectId,
+          version: site.version,
+          previewUrl: `${origin}/preview`,
+        });
+      } catch (err: any) {
+        if (reservedCredit) await refundAiUsage(userId).catch(() => {});
+        return text(err?.message || "Lỗi gọi Core Engine để tạo Landing Page.", true);
+      }
     }
 
     case "update_landing_page_block": {
@@ -188,43 +347,14 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       });
     }
 
-    case "publish_landing_page": {
-      const site = await getSite(projectId, userId);
-      const config = site?.config ?? INDUSTRY_PRESETS.spa;
-      const mod = await moderateLandingPage(config);
-      if (!mod.allowed) {
-        await logModerationFlag({
-          projectId: site?.projectId || projectId,
-          userId,
-          reason: mod.reason || "Vi phạm tiêu chuẩn nội dung",
-          matched: mod.matched,
-          snapshot: config as unknown as Record<string, any>,
-        });
-        return text(`Từ chối xuất bản: ${mod.reason}`, true);
-      }
-      const resolved = resolvePublishSlug(site?.publishedSlug, args.createNewUrl === true);
-      const slug = resolved.slug;
-      if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
-        await deletePublished(site.publishedSlug, site.projectId);
-      }
-      if (!isHarnessEnabled()) {
-        return text("Core Engine (Go Harness) chưa được cấu hình.", true);
-      }
-      const doc = site?.blockDoc ?? migrateConfigV1ToV2(config, site?.industry ?? "spa");
-      const html = await renderHtmlViaHarness(userId, doc, {
-        leadEndpoint: `/api/leads?site=${slug}`,
-        privacyUrl: `/s/${slug}/chinh-sach`,
-      });
-      await savePublished({
-        slug,
-        projectId: site?.projectId || projectId,
+    case "publish_landing_page":
+    case "deploy_site":
+      return deployMcpProject({
+        projectId,
         userId,
-        html,
-        brandName: config.brandName,
-        createdAt: new Date().toISOString(),
+        origin,
+        createNewUrl: args.createNewUrl === true,
       });
-      return text({ status: "success", url: `${origin}/s/${slug}`, projectId: site?.projectId });
-    }
 
     case "get_crm_leads": {
       const limit = Math.min(100, Math.max(1, Number(args.limit) || 10));
@@ -234,9 +364,7 @@ async function callTool(name: string, args: Json, origin: string, userId: string
     }
 
     case "list_blocks": {
-      const site = await getSite(projectId, userId);
-      const industry = site?.industry ?? "spa";
-      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? INDUSTRY_PRESETS.spa, industry);
+      const { site, doc } = await resolveSiteAndDoc(projectId, userId);
       return text({
         status: "success",
         projectId: site?.projectId || projectId,
@@ -247,9 +375,7 @@ async function callTool(name: string, args: Json, origin: string, userId: string
 
     case "read_block": {
       const blockId = String(args.blockId || "").trim();
-      const site = await getSite(projectId, userId);
-      const industry = site?.industry ?? "spa";
-      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? INDUSTRY_PRESETS.spa, industry);
+      const { doc } = await resolveSiteAndDoc(projectId, userId);
       const blk = doc.blocks.find((b) => b.id === blockId);
       if (!blk) return text(`Không tìm thấy blockId '${blockId}'`, true);
       return text({ status: "success", block: blk });
@@ -259,10 +385,7 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       const blockId = String(args.blockId || "").trim();
       const variant = typeof args.variant === "string" ? args.variant : undefined;
       const props = (args.props && typeof args.props === "object" ? args.props : {}) as Record<string, any>;
-      const site = await getSite(projectId, userId);
-      const industry = site?.industry ?? "spa";
-      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
-      const curDoc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+      const { site, industry, base, doc: curDoc } = await resolveSiteAndDoc(projectId, userId);
       const nextDoc = patchSingleBlockProps(curDoc, blockId, props, variant);
       const nextCfg = extractV1FromV2(nextDoc, base);
       const updated = await setSite(nextCfg, industry, "mcp", {
@@ -277,10 +400,7 @@ async function callTool(name: string, args: Json, origin: string, userId: string
 
     case "reorder_blocks": {
       const orderedIds = Array.isArray(args.orderedIds) ? args.orderedIds.map(String) : [];
-      const site = await getSite(projectId, userId);
-      const industry = site?.industry ?? "spa";
-      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
-      const curDoc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
+      const { site, industry, base, doc: curDoc } = await resolveSiteAndDoc(projectId, userId);
       const nextDoc = reorderBlocks(curDoc, orderedIds);
       const nextCfg = extractV1FromV2(nextDoc, base);
       const updated = await setSite(nextCfg, industry, "mcp", {
@@ -291,45 +411,6 @@ async function callTool(name: string, args: Json, origin: string, userId: string
       });
       if (updated.projectId) void syncWorkspaceToHarness(userId, updated.projectId, nextDoc);
       return text({ status: "success", projectId: updated.projectId, version: updated.version });
-    }
-
-    case "deploy_site": {
-      const site = await getSite(projectId, userId);
-      const industry = site?.industry ?? "spa";
-      const base = INDUSTRY_PRESETS[industry] || INDUSTRY_PRESETS.spa;
-      const doc = site?.blockDoc ?? migrateConfigV1ToV2(site?.config ?? base, industry);
-      const mod = await moderateLandingPage(doc);
-      if (!mod.allowed) {
-        return text(`Từ chối xuất bản: ${mod.reason}`, true);
-      }
-      const resolved = resolvePublishSlug(site?.publishedSlug, args.createNewUrl === true);
-      const slug = resolved.slug;
-      if (args.createNewUrl === true && site?.publishedSlug && site.publishedSlug !== slug) {
-        await deletePublished(site.publishedSlug, site.projectId);
-      }
-      if (!isHarnessEnabled()) {
-        return text("Core Engine (Go Harness) chưa được cấu hình.", true);
-      }
-      const hidePlatformBadge = await shouldHidePlatformBadge(userId);
-      const html = await renderHtmlViaHarness(userId, doc, {
-        leadEndpoint: `/api/leads?site=${slug}`,
-        privacyUrl: `/s/${slug}/chinh-sach`,
-        hidePlatformBadge,
-      });
-      let staticUrl: string | undefined;
-      if (isR2Configured()) {
-        const up = await uploadAssetObject(`sites/${slug}/index.html`, Buffer.from(html, "utf-8"), "text/html; charset=utf-8", { cacheControl: "no-cache, must-revalidate" });
-        staticUrl = up.url;
-      }
-      await savePublished({
-        slug,
-        projectId: site?.projectId || projectId,
-        userId,
-        html,
-        brandName: doc.theme.brandName,
-        createdAt: new Date().toISOString(),
-      });
-      return text({ status: "success", slug, url: `${origin}/s/${slug}`, staticUrl, projectId: site?.projectId });
     }
 
     default:
