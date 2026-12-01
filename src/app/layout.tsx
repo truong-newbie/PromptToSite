@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { SITE_ORIGIN } from "@/lib/site-origin";
 import "./globals.css";
 
@@ -63,7 +64,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="alternate icon" href="/favicon.ico" />
       </head>
-      <body className="font-sans antialiased min-h-screen bg-slate-50 text-slate-800">{children}</body>
+      <body className="font-sans antialiased min-h-screen bg-slate-50 text-slate-800">
+        {children}
+        <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />
+      </body>
     </html>
   );
 }
