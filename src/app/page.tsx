@@ -76,10 +76,52 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slugify = (s: string) =>
   s
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/gi, "d")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "") || "trangcuaban";
+
+const GREETING_ONLY_INPUTS = new Set([
+  "hi",
+  "hello",
+  "helo",
+  "halo",
+  "hey",
+  "alo",
+  "chao",
+  "xin chao",
+  "chao ban",
+  "chao shop",
+  "chao ad",
+  "chao ai",
+  "chao tro ly",
+  "test",
+  "test thu",
+  "thu",
+  "ok",
+  "oki",
+  "okay",
+  "cam on",
+  "thanks",
+  "thank you",
+  "ban la ai",
+  "help",
+  "huong dan",
+  "giup minh",
+  "giup toi",
+]);
+
+function isConversationalGreeting(raw: string): boolean {
+  const normalized = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return !normalized || GREETING_ONLY_INPUTS.has(normalized);
+}
 
 export default function StudioPage() {
   const [device, setDevice] = useState<Device>("desktop");
@@ -541,6 +583,23 @@ export default function StudioPage() {
     setTab("chat");
     setAiBarBlockId(null);
     setMessages((prev) => [...prev, { role: "user", text: imageData ? `${prompt}\n[Đã đính kèm ảnh sản phẩm]` : prompt, time: clock() }]);
+
+    if (!imageData && isConversationalGreeting(prompt)) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text:
+            "Chào bạn! Mình là trợ lý tạo Landing Page của PromptToSite.\n" +
+            "Để mình dựng đúng trang bạn muốn (không tốn lượt AI cho câu chào), hãy nhập tên thương hiệu + sản phẩm + ưu đãi, ví dụ:\n" +
+            "• “Tạo landing page cho Tiệm Trà Sữa Mây, mua 1 tặng 1 cuối tuần, có form đặt hàng”\n" +
+            "• Hoặc bấm “Tạo 3 bước”, “Kho 10 mẫu” hay đính kèm ảnh sản phẩm thật ở khung bên dưới.",
+          time: clock(),
+        },
+      ]);
+      return;
+    }
+
     setGenerating(true);
     setStep(0);
 
@@ -704,13 +763,20 @@ export default function StudioPage() {
       postToPreview({ type: "PROMPTTOSITE_CLEAR_SKELETONS" });
       setStep(GENERATION_STEPS.length);
 
-      const engine = providerUsed === "smart-template-engine" ? "Smart Template Engine" : providerUsed;
+      const isByok = (settings.aiProvider === "openai" || settings.aiProvider === "gemini") && Boolean(settings.apiKey.trim());
+      const engine =
+        providerUsed === "smart-template-engine"
+          ? "Smart Template Engine"
+          : isByok
+            ? "BYOK AI"
+            : "AI hệ thống";
+      const blockCount = Array.isArray(workingDoc?.blocks) ? workingDoc!.blocks.length : 11;
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           text:
-            `Đã dựng trực tiếp 9 khối cho “${workingDoc!.theme.brandName}” qua 3 giai đoạn bằng ${engine}.\n` +
+            `Đã dựng trực tiếp ${blockCount} khối cho “${workingDoc!.theme.brandName}” qua 3 giai đoạn (${engine}).\n` +
             `• Bấm trực tiếp vào bất kỳ khối nào trên trang để mở thanh AI sửa tức thì tại chỗ (không tải lại trang).\n` +
             `• Hoặc dùng tab “Bố cục” để đổi biến thể, kéo thả thứ tự và tinh chỉnh từng mục.` +
             (fallbackNote ? `\n\nLưu ý: ${fallbackNote}` : ""),
