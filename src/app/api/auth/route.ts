@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { resolveIsAdminUser } from "@/lib/admin-auth";
+import { isHarnessEnabled } from "@/lib/harness-client";
 import { checkRateLimit } from "@/lib/ratelimit";
 import {
   PLAN_LIMITS,
@@ -43,7 +44,9 @@ export async function GET() {
     isAdmin,
     subscription,
     planInfo,
-    systemAiEnabled: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),
+    systemAiEnabled: Boolean(
+      process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || isHarnessEnabled()
+    ),
     demoMode,
     googleEnabled,
   });
