@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: "PromptToSite | Tạo Landing Page AI & CRM Chốt Đơn Trong 30 Giây",
-  description: "Nền tảng SaaS giúp tạo Landing Page bán hàng 9 khối chuẩn chuyển đổi từ câu lệnh, chỉnh sửa trực quan Click-to-Edit, thu thập Leads CRM và gắn tên miền SSL tự động.",
+  description: "Nền tảng SaaS AI tạo Landing Page bán hàng chuẩn chuyển đổi (cả giao diện & nội dung) từ câu lệnh hoặc ảnh sản phẩm, thu thập Leads CRM và gắn tên miền SSL tự động.",
   alternates: {
     canonical: "/",
     types: {
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "PromptToSite | Tạo Landing Page AI & CRM Chốt Đơn Trong 30 Giây",
-    description: "Biến mô tả tự nhiên thành Website bán hàng 9 khối chuẩn chuyển đổi, tích hợp CRM Leads, Telegram/Webhook và Custom Domain SSL.",
+    description: "Biến mô tả hoặc ảnh sản phẩm thành Website bán hàng chuẩn chuyển đổi kèm nội dung, CRM Leads, báo đơn trực tuyến và Custom Domain SSL.",
     url: SITE_ORIGIN,
     type: "website",
     locale: "vi_VN",
@@ -33,14 +33,14 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "PromptToSite — Nền tảng tạo Landing Page AI kèm CRM",
+        alt: "PromptToSite — Nền tảng SaaS AI tạo Landing Page kèm CRM",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title: "PromptToSite | Tạo Landing Page AI & CRM Trong 30 Giây",
-    description: "Kho 9 khối đa biến thể, sửa trực quan Click-to-Edit, thu thập Leads CRM và xuất mã nguồn ZIP sạch.",
+    description: "Hệ mô-đun linh hoạt theo 10 ngành, sửa trực tiếp 0 token, thu thập Leads CRM và xuất mã nguồn ZIP sạch.",
     images: ["/opengraph-image"],
   },
 };

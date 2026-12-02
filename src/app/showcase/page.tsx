@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { PromptToSiteLogo } from "@/components/Logo";
 import { PageActionsBar } from "@/components/PageActionsBar";
@@ -37,7 +38,7 @@ const JSON_LD = [
     operatingSystem: "Web",
     url: SITE_ORIGIN,
     description:
-      "Nền tảng AI tạo và xuất bản Landing Page bán hàng 9 khối chuẩn chuyển đổi kèm CRM thu thập khách hàng, Webhook, MCP và Custom Domain SSL.",
+      "Nền tảng SaaS AI tạo và xuất bản Landing Page bán hàng chuẩn chuyển đổi (giao diện & nội dung) kèm CRM thu thập khách hàng, Webhook, MCP và Custom Domain SSL.",
     offers: {
       "@type": "AggregateOffer",
       priceCurrency: "VND",
@@ -47,6 +48,34 @@ const JSON_LD = [
     },
   },
 ];
+
+export const metadata: Metadata = {
+  title: "Kho 10 Mẫu Ngành & Giới Thiệu Sản Phẩm | PromptToSite",
+  description:
+    "Khám phá kho 10 mẫu Landing Page chuẩn chuyển đổi Việt Nam do AI dựng sẵn giao diện và nội dung trong 30 giây kèm CRM & PayOS VietQR.",
+  alternates: {
+    canonical: "/showcase",
+    types: {
+      "text/markdown": "/showcase.md",
+    },
+  },
+  openGraph: {
+    title: "Kho 10 Mẫu Ngành & Giới Thiệu Sản Phẩm | PromptToSite",
+    description:
+      "Xem trước 10 mẫu Landing Page chuyên ngành (Spa, Nha khoa, Giáo dục, F&B, Bất động sản...) kèm AI tự viết nội dung và báo đơn trực tuyến.",
+    url: `${SITE_ORIGIN}/showcase`,
+    type: "website",
+    locale: "vi_VN",
+    siteName: "PromptToSite",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "PromptToSite Showcase" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Kho 10 Mẫu Ngành | PromptToSite",
+    description: "Xem trước 10 mẫu Landing Page AI chuẩn chuyển đổi Việt Nam.",
+    images: ["/opengraph-image"],
+  },
+};
 
 export default async function ShowcasePage() {
   const markdownText = getShowcaseMarkdown(SITE_ORIGIN);

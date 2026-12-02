@@ -1,11 +1,21 @@
 import { ImageResponse } from "next/og";
+import { SITE_ORIGIN } from "@/lib/site-origin";
 
 export const runtime = "edge";
 export const alt = "PromptToSite — Tạo Landing Page AI chuẩn chuyển đổi trong 30 giây";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+function getSiteHost(): string {
+  try {
+    return new URL(SITE_ORIGIN).host;
+  } catch {
+    return "prompttosite.online";
+  }
+}
+
 export default function OpenGraphImage() {
+  const siteHost = getSiteHost();
   return new ImageResponse(
     (
       <div
@@ -49,16 +59,16 @@ export default function OpenGraphImage() {
             Tạo Landing Page bán hàng bằng AI trong 30 giây
           </div>
           <div style={{ fontSize: 24, color: "#475569", lineHeight: 1.45 }}>
-            Kho 9 khối đa biến thể • Sửa trực quan Click-to-Edit • CRM & Báo đơn Telegram • Gắn tên miền SSL tự động
+            Mô-đun CRO linh hoạt • AI viết nội dung bán hàng • CRM &amp; Báo đơn trực tuyến • Tên miền SSL tự động
           </div>
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid #cbd5e1", paddingTop: 24 }}>
           <div style={{ fontSize: 20, fontWeight: 700, color: "#2563eb" }}>
-            prompt-to-site-ruby.vercel.app
+            {siteHost}
           </div>
           <div style={{ display: "flex", gap: 16, fontSize: 18, fontWeight: 700, color: "#334155" }}>
-            <span>9 Khối CRO</span>
+            <span>11 Mô-đun CRO</span>
             <span>•</span>
             <span>MCP JSON-RPC</span>
             <span>•</span>

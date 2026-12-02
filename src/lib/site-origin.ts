@@ -1,22 +1,22 @@
 export const SITE_ORIGIN = (
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://prompt-to-site-ruby.vercel.app"
+  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://prompttosite.online"
 ).replace(/\/+$/, "");
 
 export function getShowcaseMarkdown(origin = SITE_ORIGIN): string {
   return `# PromptToSite — Tạo và xuất bản Landing Page AI chuẩn chuyển đổi trong 30 giây
 
 Source: ${origin}/
-Last-Updated: 2026-11-27
+Last-Updated: 2026-12-02
 
-> Nền tảng SaaS giúp chủ shop, SME và Agency tại Việt Nam tạo Landing Page bán hàng 9 khối chuẩn AIDA từ câu lệnh tự nhiên, chỉnh sửa trực quan Click-to-Edit, thu thập Leads CRM tự động và gắn tên miền riêng có SSL.
+> Nền tảng SaaS AI giúp chủ shop, SME và Agency tại Việt Nam tạo Landing Page bán hàng chuẩn AIDA (cả giao diện lẫn nội dung bán hàng) từ câu lệnh hoặc ảnh sản phẩm, chỉnh sửa trực quan, thu thập Leads CRM và gắn tên miền riêng có SSL.
 
 ## Tại sao chọn PromptToSite?
 
-- **Tạo trang nhanh trong 30 giây:** Chuyển mô tả sản phẩm thành bố cục 9 khối chuẩn chuyển đổi với 2–3 biến thể mỗi khối và 5 bộ mẫu ngành (Thẩm mỹ & Spa, Cà phê & F&B, Khóa học & Đào tạo, Thời trang & Mỹ phẩm, Doanh nghiệp & Dịch vụ).
-- **Hybrid Editor & AI Patch từng khối:** Bật/tắt, kéo thả sắp xếp 9 khối, bấm sửa trực tiếp từng dòng chữ và hình ảnh, hoặc yêu cầu AI viết lại riêng một khối mà không làm vỡ giao diện mobile.
-- **CRM & Thông báo đơn hàng tức thì:** Tự động lưu khách hàng tiềm năng, hỗ trợ xuất Excel CSV chuẩn UTF-8 tiếng Việt, báo tin nhắn qua Telegram Bot, Email Resend và Webhook CRM ký số HMAC.
-- **Xuất bản linh hoạt, không khóa nền tảng:** Xuất bản nhanh lên liên kết công khai hoặc Cloudflare R2, gắn tên miền riêng với chứng chỉ SSL tự động qua Caddy, hoặc tải toàn bộ mã nguồn HTML/Tailwind sạch dưới dạng tệp ZIP.
-- **Kết nối AI Agent chuẩn MCP:** Hỗ trợ API token \`p2s_...\` và cổng MCP JSON-RPC 2.0 (cùng Go Native Harness đa-tenant) để Claude Desktop, ChatGPT hoặc Cursor chỉnh sửa và xuất bản trang trực tiếp.
+- **Tạo trang & viết nội dung trong 30 giây:** Chuyển mô tả hoặc ảnh sản phẩm thành bố cục mô-đun chuẩn chuyển đổi linh hoạt kèm nội dung bán hàng theo 10 ngành hàng Việt Nam.
+- **Hybrid Editor & AI Patch từng khối:** Bật/tắt, kéo thả sắp xếp mô-đun, bấm sửa trực tiếp không tốn lượt AI, hoặc dùng AI tối ưu lại riêng từng khối mà không làm vỡ giao diện mobile.
+- **CRM & Báo đơn đa kênh tức thì:** Tự động lưu khách hàng tiềm năng, hỗ trợ xuất CSV tiếng Việt, báo đơn qua Nền tảng nhắn tin trực tuyến, Email Resend, Webhook CRM ký HMAC và đặt cọc PayOS VietQR.
+- **Xuất bản linh hoạt, không khóa nền tảng:** Xuất bản 1-click lên liên kết công khai, gắn tên miền riêng với chứng chỉ SSL tự động, hoặc tải toàn bộ mã nguồn HTML/Tailwind sạch dưới dạng tệp ZIP.
+- **Kết nối AI Agent chuẩn MCP:** Hỗ trợ API token \`p2s_...\` và cổng MCP JSON-RPC 2.0 (cùng Private Go Harness tách lõi) để Claude Desktop, ChatGPT hoặc Cursor quản lý CRM và xuất bản trang.
 
 ## Bảng giá tóm tắt
 
@@ -46,7 +46,7 @@ Last-Updated: 2026-11-27
 | Gói | Giá / tháng | Landing Pages | Tên miền riêng + SSL | Lượt AI / tháng | Leads / tháng | Đặc quyền thêm |
 |---|---:|---:|---:|---:|---:|---|
 | **Free Trial** | 0đ | 1 | 0 | 20 (BYOK không giới hạn) | 50 | Kèm huy hiệu PromptToSite |
-| **Starter** | 199.000đ | 3 | 1 | 100 | 200 | Báo Telegram & Email |
+| **Starter** | 199.000đ | 3 | 1 | 100 | 200 | Báo đơn nhắn tin trực tuyến & Email |
 | **Pro Marketer** | 499.000đ | 10 | Không giới hạn | 300 | Không giới hạn | Export .zip, Ẩn logo nền tảng |
 | **Agency / Business** | 1.299.000đ | Không giới hạn | Không giới hạn | Không giới hạn | Không giới hạn | Webhook CRM HMAC & MCP Go Harness |
 
@@ -60,13 +60,13 @@ Last-Updated: 2026-11-27
 export function getLlmsTxt(origin = SITE_ORIGIN): string {
   return `# PromptToSite
 
-> Nền tảng AI tạo và xuất bản Landing Page bán hàng 9 khối chuẩn chuyển đổi kèm CRM thu thập khách hàng, Webhook, MCP Server và Custom Domain SSL.
+> Nền tảng SaaS AI tạo và xuất bản Landing Page bán hàng chuẩn chuyển đổi (giao diện + nội dung) kèm CRM thu thập khách hàng, Webhook, MCP Server và Custom Domain SSL.
 
-PromptToSite giúp người bán hàng và doanh nghiệp dựng trang bán hàng hoàn chỉnh từ mô tả ngôn ngữ tự nhiên, tùy biến từng khối với Hybrid Editor và theo dõi hiệu quả chuyển đổi theo thời gian thực.
+PromptToSite giúp người bán hàng và doanh nghiệp dựng trang bán hàng hoàn chỉnh từ mô tả ngôn ngữ tự nhiên hoặc ảnh sản phẩm, tùy biến từng mô-đun với Hybrid Editor và theo dõi hiệu quả chuyển đổi theo thời gian thực.
 
 ## Tài liệu sản phẩm
 
-- [Giới thiệu sản phẩm PromptToSite](${origin}/index.md): Tổng quan tính năng Block Engine 9 khối, Hybrid Editor, CRM và MCP Server.
+- [Giới thiệu sản phẩm PromptToSite](${origin}/index.md): Tổng quan hệ thống mô-đun chuyển đổi linh hoạt, Hybrid Editor, CRM và MCP Server.
 - [Bảng giá & Gói dịch vụ](${origin}/pricing.md): So sánh chi tiết 4 gói Free Trial, Starter, Pro Marketer và Agency qua PayOS VietQR.
 
 ## Tùy chọn bổ sung

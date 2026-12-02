@@ -898,7 +898,11 @@ export default function StudioPage() {
       return siteMeta.customDomain;
     }
     if (siteMeta.publishedSlug) {
-      return `prompt-to-site-ruby.vercel.app/s/${siteMeta.publishedSlug}`;
+      const host =
+        typeof window !== "undefined" && window.location?.host
+          ? window.location.host
+          : "prompttosite.online";
+      return `${host}/s/${siteMeta.publishedSlug}`;
     }
     return `Chưa xuất bản · ${brandSlug}`;
   }, [siteMeta, brandSlug]);
